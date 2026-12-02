@@ -1,3 +1,10 @@
+## 0.26.0 — 2 December 2026
+
+- Keep selected household sensor changes on this hub while the internet is unavailable. After reconnection, check permissions again and send delayed readings using the original Home Assistant times. Current device status continues separately.
+- Keep up to 50,000 unsent changes for seven days. Report readings dropped at the limit or on expiry. Recovery requires a running connector and compatible Belmelo service.
+- Support a requested, read-only check of selected sensors in Home Assistant History. Each request covers up to 24 hours. Only recorded changes can be recovered. Personal readings, images and device actions are excluded.
+- Keep the existing installation, pairing and permissions. The reported software version now matches the installed release.
+
 ## 0.25.11 — 25 November 2026
 
 - Reuse the pending entity lookup during heartbeats and keep the existing reading order and queue limit.

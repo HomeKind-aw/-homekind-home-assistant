@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import sqlite3
 import time
 import urllib.error
 import urllib.parse
@@ -22,9 +23,17 @@ import uuid
 import copy
 from control_transport import JsonConnections, HACommands, CommandWake, TransportError, TransportDenied, NotConnected
 
-VERSION = "0.25.7"
+from sensor_journal import Journal, TTL
+
+VERSION = "0.26.0"
 MAX_PENDING = 250
 MAX_OUTBOX_AGE = 86400
+HISTORY_CLASSES = {
+    "binary_sensor": {"motion", "presence", "occupancy", "door", "window", "opening",
+                      "garage_door", "moisture", "vibration", "tamper", "smoke", "gas", "heat", "cold"},
+    "sensor": {"temperature", "humidity", "illuminance", "power", "atmospheric_pressure",
+               "carbon_dioxide", "pm25"},
+}
 CLOUD_URL = "https://saixlksmjzbakopvbsqv.supabase.co/functions/v1/homekind-home-bridge"
 from device_capabilities import EXTRA_DOMAINS, STATES as DEVICE_STATES, SENSOR_CLASSES, BINARY_CLASSES, capabilities as device_capabilities, attributes as device_attributes, action_request, action_matches
 from multistate import OBJECT_ACTIONS, multistate_class, multistate_values, object_action, object_candidates
@@ -290,6 +299,8 @@ class Connector:
         self.outbox_file = self.directory / "pending.json"
         self.pending = {}
         self.dropped = 0
+        self.journal = None
+        self.history_errors = 0
         self.lock = threading.RLock()
         self.state_changed = threading.Condition(self.lock)
         self.wake = threading.Event()
@@ -570,7 +581,51 @@ class Connector:
     def save_pending(self):
         atomic_json(self.outbox_file, self.pending)
 
-    def accept_state(self, state, observed_at=None):
+    def open_journal(self):
+        if not all(self.credentials.get(k) for k in ("token", "installation_id", "bridge_id")):
+            return
+        try:
+            self.journal = Journal(self)
+        except (OSError, sqlite3.Error, ValueError):
+            self.history_error()
+
+    def history_error(self):
+        if not self.history_errors:
+            logging.warning("Local sensor history is incomplete. Live sharing continues.")
+        self.history_errors += 1
+
+    @staticmethod
+    def history_time(value):
+        return dt.datetime.fromtimestamp(value, dt.timezone.utc).isoformat(timespec="microseconds")
+
+    def history_row(self, state):
+        if not isinstance(state, dict) or not self.journal or self.stopping():
+            return None
+        entity = state.get("entity_id")
+        if not isinstance(entity, str) or entity not in self.allowlist:
+            return None
+        binding = self.journal.allowed.get(entity)
+        at = utc_timestamp(state.get("last_changed"))
+        if (not binding or not 0 <= self.clock() - at <= TTL or not safe_entity(state)
+                or not safe_reading(state) or reading_class(state) not in HISTORY_CLASSES.get(entity.split(".")[0], ())
+                or state.get("attributes", {}).get("assumed_state") is True):
+            return None
+        return dict(entity_id=entity, device_id=binding[0], key=binding[1],
+                    at=self.history_time(at), state=state["state"])
+
+    def recorder_row(self, state):
+        with self.lock:
+            row = self.history_row(state)
+            if not row:
+                return None
+            current = self.current.get(row["entity_id"])
+            if (not current or reading_class(current) != reading_class(state)
+                    or current.get("attributes", {}).get("unit_of_measurement") !=
+                       state.get("attributes", {}).get("unit_of_measurement")):
+                return None
+            return row
+
+    def accept_state(self, state, observed_at=None, snapshot=False):
         state = self.enrich(state)
         if not isinstance(state, dict) or state.get("entity_id") not in self.allowlist or not safe_entity(state) or not safe_reading(state):
             return
@@ -583,6 +638,16 @@ class Connector:
         clean["event_id"] = hashlib.sha256(json.dumps({k:v for k,v in clean.items() if k != "observed_at"}, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
         with self.lock:
             previous = self.current.get(entity)
+            # Keep actual transitions independently of the latest-state live queue.
+            if (self.journal and not snapshot and (not previous or
+                    (previous.get("last_changed"), previous.get("state")) !=
+                    (clean.get("last_changed"), clean.get("state")))):
+                row = self.history_row(state)
+                if row:
+                    try:
+                        self.journal.add(row)
+                    except (OSError, sqlite3.Error):
+                        self.history_error()
             if previous and utc_timestamp(previous.get("last_updated")) > utc_timestamp(state.get("last_updated")):
                 return
             self.current[entity] = {**state, "attributes": dict(state["attributes"])}
@@ -652,7 +717,19 @@ class Connector:
                 self.save_pending()
             connected = self.stream_connected
             catalog = [{**catalog_entry(s), **self.registry.get(s["entity_id"], {})} for s in self.current.values() if safe_entity(s) and s["entity_id"] in self.allowlist]
-            batch = list(self.pending.values())[:MAX_PENDING]
+            batch = []
+            for reading in list(self.pending.values())[:MAX_PENDING]:
+                # Re-check the current HA stream when the pending snapshot is old.
+                # Its original HA change time is never replaced by the check time.
+                entity = reading["entity_id"]
+                if (connected and not entity.startswith("event.") and
+                        self.clock() - utc_timestamp(reading.get("observed_at")) >= 30):
+                    current = self.current.get(entity)
+                    if not current or current.get("last_updated") != reading.get("last_updated"):
+                        self.pending.pop(pending_key(reading), None)
+                        continue
+                    reading = {**reading, "observed_at": self.stamp()}
+                batch.append(reading)
             payload = {"ha_connected": connected, "catalog": catalog, "states": batch if connected else [], "version": VERSION,
                        "bridge_info": {"read_only": self.read_only, "stream_connected": connected, "observed_at": self.stamp(), "queue_size": len(self.pending), "queue_dropped": self.dropped, "weather": self.shared_weather() if connected else []}}
         payload = bounded_sync(payload)
@@ -661,11 +738,35 @@ class Connector:
         if self.native_transport and self.clock() >= self.next_usage:
             payload['bridge_info']['usage'] = _connections.usage.snapshot(self.credentials.get('bridge_id'))
         batch = payload["states"]
-        result = self.cloud("sync", payload)
+        ids = []
+        history = {"protocol": 1, "rows": [], "dropped": 0}
+        if self.journal:
+            live = {(r["entity_id"], self.history_time(utc_timestamp(r["last_changed"])), r["state"])
+                    for r in batch if 0 <= self.clock() - utc_timestamp(r.get("last_changed")) < 10}
+            try:
+                history, ids = self.journal.prepare(live)
+            except (OSError, sqlite3.Error, ValueError):
+                self.history_error()
+        history["dropped"] += self.history_errors
+        payload["bridge_info"]["history"] = history
+        if history["rows"] and len(json.dumps(payload, separators=(",", ":")).encode()) > 320000:
+            history["rows"], ids = [], []  # Live readings have priority.
+        try:
+            result = self.cloud("sync", payload)
+        except BridgeError:
+            if self.journal:
+                self.journal.confirmed = None
+            raise
         if 'usage' in payload.get('bridge_info', {}):
             self.next_usage = self.clock() + 60
         with self.lock:
             self.tracked = result["tracked"]
+            if self.journal:
+                try:
+                    self.journal.confirm(result, ids)
+                except (OSError, sqlite3.Error, ValueError):
+                    self.journal.confirmed = None
+                    self.history_error()
             if heartbeat or not connected:
                 self.next_sync = self.clock() + 10
             self.ready.set()
@@ -728,6 +829,7 @@ class Connector:
         self.enrol()
         if self.stopping():
             return
+        self.open_journal()
         on_status("paired")
         self.stream = HAStream(self)
         self.stream.start()
@@ -798,6 +900,8 @@ class Connector:
             self.halt.set()
             self.wake.set()
             self.stream.stop()
+            if self.journal:
+                self.journal.close()
             if self.command_wake:
                 self.command_wake.stop()
                 self.command_wake.join(timeout=2)
@@ -976,7 +1080,7 @@ class HAStream:
                     self.c.button_sources[button["attributes"]["source_entity_id"]] = button["entity_id"]
                     self.c.accept_state(button)
             for state in states:
-                self.c.accept_state(state)
+                self.c.accept_state(state, snapshot=True)
             self.c.stream_connected = True
             self.connected_at = time.monotonic()
             self.c.next_sync = 0
