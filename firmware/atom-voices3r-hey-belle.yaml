@@ -1,0 +1,5 @@
+# Add to the existing M5Stack Atom VoiceS3R ESPHome device packages.
+micro_wake_word:
+  models:
+    - id: belmelo_hey_belle_pilot_v1
+      model: https://raw.githubusercontent.com/HomeKind-aw/-homekind-home-assistant/61f12aff7928fb025b0c1f2c26543db3c2b8450a/belmelo_voice_setup/wake_words/belmelo_hey_belle_pilot_v1.json
