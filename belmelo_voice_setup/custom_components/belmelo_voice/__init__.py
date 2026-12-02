@@ -6,7 +6,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from .client import BelleClient
 from .const import DOMAIN
-from .satellite import SatelliteConnection
+from .satellite import SatelliteConnection, pipeline_selector
 
 _LOGGER = logging.getLogger(__name__)
 PLATFORMS = [Platform.STT, Platform.CONVERSATION, Platform.TTS]
@@ -34,12 +34,10 @@ async def async_setup_entry(hass, entry):
                     prefer_local_intents=False)
                 hass.config_entries.async_update_entry(entry, data={**entry.data, "pipeline_id":pipeline.id})
                 name = pipeline.name
-                candidates = [r for r in er.async_entries_for_device(registry, entry.data["microphone"])
-                    if r.domain == "select" and (s := hass.states.get(r.entity_id))
-                    and name in s.attributes.get("options", [])]
-                if len(candidates) == 1 and (new_pipeline or hass.states.get(candidates[0].entity_id).state == name):
+                selector = pipeline_selector(hass, registry, entry.data["microphone"], pipeline)
+                if selector and (new_pipeline or hass.states.get(selector).state == name):
                     await hass.services.async_call("select", "select_option",
-                        {"entity_id":candidates[0].entity_id, "option":name}, blocking=True)
+                        {"entity_id":selector, "option":name}, blocking=True)
                     return True
     except Exception:
         # The engines are still usable. Never select a different room/device or

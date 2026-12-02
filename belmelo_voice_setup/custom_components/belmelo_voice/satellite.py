@@ -15,6 +15,24 @@ HEY_BELLE = 'belmelo_hey_belle_pilot_v1'
 WAKE_SETUP_FINISHED = 'wake_setup_finished'
 PREPARE_MARKER = Path(__file__).with_name('prepare_hey_belle')
 
+def pipeline_selector(hass, registry, microphone, pipeline):
+    """Match Home Assistant's primary ESPHome slot and name-to-ID resolution."""
+    chosen = next((p for p in assist_pipeline.async_get_pipelines(hass)
+                   if p.name == pipeline.name), None)
+    if chosen is None or chosen.id != pipeline.id:
+        return None
+    candidates = []
+    for entry in er.async_entries_for_device(registry, microphone):
+        if entry.domain != "select" or entry.disabled_by:
+            continue
+        if entry.platform != "esphome" or not entry.unique_id.endswith("-pipeline"):
+            continue
+        state = hass.states.get(entry.entity_id)
+        if state and pipeline.name in state.attributes.get("options", []):
+            candidates.append(entry.entity_id)
+    return candidates[0] if len(candidates) == 1 else None
+
+
 class SatelliteConnection:
     def __init__(self, hass, entry, client):
         self.hass, self.entry, self.client = hass, entry, client
@@ -28,7 +46,7 @@ class SatelliteConnection:
         self.connection_id = None
         self.auto_wake_enabled = None
         self.wake_setup_polls = 0
-        self.wake_setup_attempted = False
+        self.wake_attempts = 0
         self.wake_setup_notice = False
 
     @property
@@ -40,33 +58,48 @@ class SatelliteConnection:
             self.hass.config_entries.async_update_entry(
                 self.entry, data={**self.entry.data, WAKE_SETUP_FINISHED: True}
             )
+        if self.wake_setup_notice:
             persistent_notification.async_dismiss(self.hass, self.wake_notice_id)
+            self.wake_setup_notice = False
 
-    async def prepare_wake(self, runtime):
-        """Apply the installer default once, after the paired device advertises it."""
-        if self.entry.data.get(WAKE_SETUP_FINISHED) or not runtime['pipeline_ready']:
+    async def prepare_wake(self, runtime, *, requested=False):
+        """Wait for the device and retry a delayed model download with backoff."""
+        if not requested:
+            if self.entry.data.get(WAKE_SETUP_FINISHED):
+                return
+            if self.auto_wake_enabled is None:
+                self.auto_wake_enabled = await self.hass.async_add_executor_job(PREPARE_MARKER.is_file)
+            if not self.auto_wake_enabled:
+                return
+        if self.closed:
             return
-        if self.auto_wake_enabled is None:
-            self.auto_wake_enabled = await self.hass.async_add_executor_job(PREPARE_MARKER.is_file)
-        if self.closed or not self.auto_wake_enabled or not self.pipeline_ready():
-            return
-        if runtime['active_wake_word'] == HEY_BELLE:
+        satellite = self.satellite()
+        if not satellite or not satellite.available:
+            self.wake_attempts = 0
+            message = "Home Assistant cannot reach the paired microphone. Check its power and Wi-Fi."
+        elif not self.pipeline_ready():
+            message = "This microphone is using a different assistant. Open Room microphones in Belmelo and choose Connect to Belle."
+        elif runtime['active_wake_word'] == HEY_BELLE:
+            self.wake_attempts = 0
+            self.wake_setup_polls = 0
             self.finish_wake_setup()
             return
-        if not self.wake_setup_attempted and any(word['id'] == HEY_BELLE for word in runtime['wake_words']):
-            self.wake_setup_attempted = True
-            self.wake_setup_polls = 0
-            await self.select_word(HEY_BELLE)
-            return
+        elif not any(word['id'] == HEY_BELLE for word in runtime['wake_words']):
+            message = "The microphone has yet to offer Hey Belle. Check that its ESPHome firmware supports custom wake phrases."
+        else:
+            message = "The microphone hasn't confirmed Hey Belle. Check that it can reach Home Assistant on the home network."
+            if self.wake_attempts < 3 and self.wake_setup_polls >= 8 * self.wake_attempts:
+                self.wake_attempts += 1
+                self.wake_setup_polls = 0
+                try:
+                    await self.select_word(HEY_BELLE)
+                except Exception:
+                    # A lost acknowledgement is resolved from the next device report.
+                    pass
+                return
         self.wake_setup_polls += 1
-        if self.wake_setup_polls >= 5 and not self.wake_setup_notice:
-            self.wake_setup_notice = True
-            if self.wake_setup_attempted:
-                message = 'The microphone has yet to confirm Hey Belle. Check that it is online and try again from its room microphone settings in Belmelo.'
-            elif runtime['wake_words']:
-                message = 'The microphone has yet to offer Hey Belle. Check that its ESPHome firmware supports custom wake phrases.'
-            else:
-                message = 'The microphone has yet to report its wake phrases. Check that it is online in Home Assistant.'
+        if self.wake_setup_polls >= 5 and self.wake_setup_notice != message:
+            self.wake_setup_notice = message
             persistent_notification.async_create(
                 self.hass, message, title=f'Hey Belle · {self.entry.title}', notification_id=self.wake_notice_id
             )
@@ -94,13 +127,11 @@ class SatelliteConnection:
             expected = registry.async_get_entity_id(kind, DOMAIN, self.client.endpoint + '_' + kind)
             if not expected or getattr(pipeline, kind + '_engine') != expected:
                 return False
-        candidates = [r for r in er.async_entries_for_device(registry, self.client.microphone)
-            if r.domain == 'select' and not r.disabled_by and (s := self.hass.states.get(r.entity_id))
-            and pipeline.name in s.attributes.get('options', [])]
-        if len(candidates) != 1:
+        selector = pipeline_selector(self.hass, registry, self.client.microphone, pipeline)
+        if not selector:
             return False
         await self.hass.services.async_call('select', 'select_option',
-            {'entity_id':candidates[0].entity_id, 'option':pipeline.name}, blocking=True)
+            {'entity_id':selector, 'option':pipeline.name}, blocking=True)
         return self.pipeline_ready()
 
     def satellite(self):
@@ -120,10 +151,8 @@ class SatelliteConnection:
             expected = registry.async_get_entity_id(kind, DOMAIN, self.client.endpoint + '_' + kind)
             if not expected or getattr(pipeline, kind + '_engine') != expected:
                 return False
-        states = [self.hass.states.get(r.entity_id) for r in er.async_entries_for_device(registry, self.client.microphone)
-            if r.domain == 'select' and not r.disabled_by]
-        candidates = [s for s in states if s and pipeline.name in s.attributes.get('options', [])]
-        return len(candidates) == 1 and candidates[0].state == pipeline.name
+        selector = pipeline_selector(self.hass, registry, self.client.microphone, pipeline)
+        return bool(selector and self.hass.states.get(selector).state == pipeline.name)
 
     def runtime(self):
         satellite = self.satellite()
@@ -175,15 +204,15 @@ class SatelliteConnection:
             if self.watcher and not self.watcher.done() and (not test or test.get('id') != self.test_id):
                 self.watcher.cancel()
             word = response.get('wake_word')
-            if word and not test:
+            if word and word != HEY_BELLE and not test and response.get('enabled', True):
                 try:
-                    if await self.select_word(word) and word != HEY_BELLE:
+                    if await self.select_word(word):
                         self.finish_wake_setup()
                 except Exception:
                     pass
             elif not test and response.get('enabled', True):
                 try:
-                    await self.prepare_wake(runtime)
+                    await self.prepare_wake(self.runtime(), requested=word == HEY_BELLE)
                 except (AttributeError, NotImplementedError, TimeoutError, ValueError):
                     pass
             if test and test.get('mode') != 'single_phrase' and test.get('status') == 'waiting' and test.get('id') != self.test_id:

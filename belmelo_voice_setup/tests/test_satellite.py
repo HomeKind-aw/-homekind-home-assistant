@@ -42,7 +42,7 @@ class SatelliteTests(unittest.IsolatedAsyncioTestCase):
         self.hass.async_add_executor_job=AsyncMock(return_value=False)
         self.client=types.SimpleNamespace(endpoint='paired-endpoint',microphone='paired-kitchen',sync=AsyncMock(return_value={'test':None}))
         self.connection=sat.SatelliteConnection(self.hass,self.entry,self.client)
-        self.entries=[types.SimpleNamespace(domain='assist_satellite',disabled_by=None,entity_id='assist_satellite.kitchen'),types.SimpleNamespace(domain='select',disabled_by=None,entity_id='select.kitchen_assistant')]
+        self.entries=[types.SimpleNamespace(domain='assist_satellite',disabled_by=None,entity_id='assist_satellite.kitchen'),types.SimpleNamespace(domain='select',platform='esphome',unique_id='mic-pipeline',disabled_by=None,entity_id='select.kitchen_assistant')]
         self.patches=[patch.object(sat.er,'async_get',return_value=self.registry,create=True),patch.object(sat.er,'async_entries_for_device',return_value=self.entries,create=True),patch.object(sat.assist_pipeline,'async_get_pipelines',return_value=[self.pipeline],create=True)]
         self.patches.extend(patch.object(sat.persistent_notification, name, create=True)
                             for name in ('async_create', 'async_dismiss'))
@@ -154,7 +154,7 @@ class SatelliteTests(unittest.IsolatedAsyncioTestCase):
         self.pipeline.conversation_engine='conversation.someone_else'
         self.assertFalse(await self.connection.connect(self.request()))
         self.pipeline.conversation_engine='conversation.belle'
-        self.entries.append(types.SimpleNamespace(domain='select',disabled_by=None,entity_id='select.another'))
+        self.entries.append(types.SimpleNamespace(domain='select',platform='esphome',unique_id='mic-pipeline',disabled_by=None,entity_id='select.another'))
         self.assertFalse(await self.connection.connect(self.request()))
         self.hass.services.async_call.assert_not_awaited()
     async def test_normal_poll_preserves_local_assistant_and_single_phrase_is_not_intercepted(self):
@@ -179,3 +179,38 @@ class SatelliteTests(unittest.IsolatedAsyncioTestCase):
         self.hass.services.async_call.assert_not_awaited()
         self.satellite.async_set_configuration.assert_not_awaited()
         self.assertFalse(await self.connection.connect(self.request()))
+
+    async def test_secondary_esphome_slot_does_not_block_primary(self):
+        self.entries.append(types.SimpleNamespace(domain='select', platform='esphome',
+            unique_id='mic-pipeline_2', disabled_by=None, entity_id='select.secondary'))
+        self.assertTrue(self.connection.pipeline_ready())
+        await self.connection.connect(self.request())
+        self.assertEqual(self.hass.services.async_call.await_args.args[2]['entity_id'],
+                         'select.kitchen_assistant')
+        self.entries.pop(1)
+        self.assertFalse(self.connection.pipeline_ready())
+
+    async def test_duplicate_pipeline_name_matches_only_first_id(self):
+        duplicate = types.SimpleNamespace(id='other', name=self.pipeline.name)
+        sat.assist_pipeline.async_get_pipelines.return_value=[duplicate,self.pipeline]
+        self.assertFalse(self.connection.pipeline_ready())
+        self.assertFalse(await self.connection.connect(self.request()))
+
+    async def test_pending_request_retries_and_recovers_after_disconnect(self):
+        self.client.sync.return_value={'wake_word':sat.HEY_BELLE}
+        self.config.available_wake_words.append(Word(sat.HEY_BELLE, 'Hey Belle'))
+        self.satellite.async_set_configuration.side_effect=TimeoutError()
+        for _ in range(40):
+            await self.connection.poll()
+        self.assertEqual(self.satellite.async_set_configuration.await_count,3)
+        self.assertNotIn(sat.WAKE_SETUP_FINISHED,self.entry.data)
+        self.satellite.available=False
+        await self.connection.poll()
+        self.satellite.available=True
+        self.satellite.async_set_configuration.side_effect=None
+        await self.connection.poll()
+        self.assertEqual(self.satellite.async_set_configuration.await_count,4)
+        self.config.active_wake_words=[sat.HEY_BELLE]
+        await self.connection.poll()
+        self.assertTrue(self.entry.data[sat.WAKE_SETUP_FINISHED])
+        sat.persistent_notification.async_dismiss.assert_called_once()

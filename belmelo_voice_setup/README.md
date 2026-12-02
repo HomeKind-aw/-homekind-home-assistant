@@ -1,5 +1,7 @@
 # Belmelo Voice setup
 
+**0.3.5 — 2 December 2026.** Setup recognises the primary ESPHome assistant slot, retries delayed wake phrase downloads and reports connection problems in Home Assistant.
+
 **0.3.4 — 26 November 2026.** Prepare Belle now selects Hey Belle automatically on compatible room microphones once connected to their dedicated Belle assistant. The microphone confirms when the phrase is active. A deliberate phrase change takes precedence.
 
 **0.3.3 — 22 November 2026.** Prepare Belle includes the custom wake phrase. Newly added microphones pick Hey Belle when the hardware reports it; existing wake settings are preserved.
