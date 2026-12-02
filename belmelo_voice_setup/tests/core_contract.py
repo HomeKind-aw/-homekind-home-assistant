@@ -52,7 +52,7 @@ async def main():
     hass=types.SimpleNamespace(data={},config_entries=types.SimpleNamespace(async_forward_entry_setups=AsyncMock(),async_update_entry=Mock()),
         states=types.SimpleNamespace(get=lambda entity:types.SimpleNamespace(state=pipeline.name,attributes={'options':[pipeline.name]})),services=types.SimpleNamespace(async_call=AsyncMock()))
     with patch.object(setup,'SatelliteConnection') as connection,patch.object(setup,'async_get_clientsession',return_value=object()),patch.object(setup.er,'async_get',return_value=registry),\
-        patch.object(setup.er,'async_entries_for_device',return_value=[types.SimpleNamespace(domain='select',entity_id='select.kitchen_assistant')]) as lookup,\
+        patch.object(setup.er,'async_entries_for_device',return_value=[types.SimpleNamespace(domain='select',disabled_by=None,platform='esphome',unique_id='mic-pipeline',entity_id='select.kitchen_assistant')]) as lookup,\
         patch.object(setup.assist_pipeline,'async_get_pipelines',return_value=[pipeline]),patch.object(setup.assist_pipeline,'async_update_pipeline',new_callable=AsyncMock) as update:
         assert await setup.async_setup_entry(hass,entry)
         connection.return_value.start.assert_called_once()
