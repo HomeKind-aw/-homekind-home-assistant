@@ -1,5 +1,17 @@
 # Belmelo Home Connector 0.9.0
 
+## When household readings stop updating
+
+Support guidance updated 3 December 2026.
+
+Open **Belmelo → Settings → Connections → Home Assistant** and check the time of the last reading. If the Maintenance Companion is checking in but every household reading is old, the Green can still reach Belmelo. The Connector and Companion report independently.
+
+1. Open **Home Assistant → Settings → Apps → Belmelo Home Connector**. Select **Restart**, or **Start** if the Connector has stopped. Keep the existing pairing and device selections.
+2. In Belmelo, check that the connection time advances twice and that a selected sensor reports a fresh observation. If the values look unchanged, compare the timestamps. A gap in history remains a gap until recorded observations have been recovered.
+3. If readings still look old, give support the time of the last reading and the status shown in the Connector’s **Open Web UI**. Keep pairing codes and credentials private.
+
+For support staff, compare the Connector heartbeat, latest device observation and independent Companion check-in. If a command was cancelled at authorisation just as readings stopped, check the response from the device command authorisation endpoint. A paired Connector now receives HTTP 409 for a cancelled command. A genuine credential refusal still ends access. Keep the original command cancelled. Record recovery only after fresh household telemetry arrives.
+
 ## Device families, controls and routines (0.16.0)
 
 In **Belmelo → Settings → Devices**, choose **Add device → Add a Wi-Fi / network device** for setup guidance and confirmed discovery. **Device support** lists the available families. A device must first have a working Home Assistant integration, whichever radio or network it uses.
