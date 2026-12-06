@@ -11,6 +11,15 @@ from radio_directory import RadioDirectory
 FEATURES = {"pause": 1, "volume": 4, "play": 16384}
 
 
+TV_KEYS = {"up": "DPAD_UP", "down": "DPAD_DOWN", "left": "DPAD_LEFT",
+           "right": "DPAD_RIGHT", "ok": "DPAD_CENTER"}
+# HA resolves registry relationships locally. Remote IDs never leave the home.
+TV_REMOTE_TEMPLATE = """{% set android = integration_entities('androidtv_remote') %}
+{% set candidates = device_entities(selected_device) | select('match', '^remote[.]')
+   | select('in', android) | list if player in android and device_id(player) == selected_device else [] %}
+{{ (candidates if candidates | length == 1 and has_value(candidates[0]) else []) | to_json }}"""
+
+
 def short_text(value, limit):
     if not isinstance(value, str) or re.search(r"[a-z][a-z0-9+.-]*://|[\x00-\x08\x0b-\x1f]", value, re.I):
         return ""
@@ -62,6 +71,8 @@ class MediaControls(threading.Thread):
         self.connector = connector
         self.selected = set(connector.options.get("media_control_entity_ids", []))
         self.choices = {}
+        self.tv_remotes = {}
+        self.remote_checked = {}
         self.browsed_at = {}
         self.next_sync = 0
         self.last_payload = None
@@ -106,6 +117,33 @@ class MediaControls(threading.Thread):
         self.choices[entity] = found
         self.browsed_at[entity] = time.monotonic()
 
+    def resolve_tv_remote(self, entity):
+        c = self.connector
+        with c.lock:
+            details = c.registry.get(entity, {})
+            device = details.get("ha_device_id")
+            if (entity not in self.selected or entity not in c.allowlist or not c.stream_connected
+                    or details.get("ha_platform") != "androidtv_remote" or not device):
+                return None
+        result = c.ha("template", {"template": TV_REMOTE_TEMPLATE,
+                                   "variables": {"player": entity, "selected_device": device}}, timeout=3)
+        if (isinstance(result, list) and len(result) == 1 and isinstance(result[0], str)
+                and re.fullmatch(r"remote\.[a-z0-9_]{1,150}", result[0])):
+            return result[0]
+        return None
+
+    def refresh_tv_remote(self, entity):
+        if time.monotonic() - self.remote_checked.get(entity, -60) < 15:
+            return
+        try:
+            remote = self.resolve_tv_remote(entity)
+        except Exception:
+            remote = None
+        with self.connector.lock:
+            self.tv_remotes[entity] = remote
+        self.remote_checked[entity] = time.monotonic()
+        self.wake.set()
+
     def sync(self, force=False):
         with self.sync_lock:
             self._sync(force)
@@ -115,10 +153,14 @@ class MediaControls(threading.Thread):
         with c.lock:
             states = {key: dict(value) for key, value in c.current.items() if key in self.selected and key in c.allowlist}
             connected = c.stream_connected
+            remotes = dict(self.tv_remotes)
         rows = []
         if connected:
             for entity, state in states.items():
-                rows.append(playback(state, self.choices.get(entity, {})))
+                row = playback(state, self.choices.get(entity, {}))
+                if remotes.get(entity):
+                    row["features"].append("navigate")
+                rows.append(row)
         payload = {"players": rows, "radio": self.radio.catalogue() if connected else {"status": "unavailable", "country": "AU", "stations": []}}
         if c.stopping():
             return
@@ -143,7 +185,23 @@ class MediaControls(threading.Thread):
         status = "failed"
         service = None
         data = {"entity_id": entity}
-        if action in caps["features"]:
+        if action == "navigate" and isinstance(value, str) and value in TV_KEYS:
+            with c.lock:
+                advertised = self.tv_remotes.get(entity)
+            if advertised and current.get("state") not in (None, "unknown", "unavailable", "off", "standby"):
+                try:
+                    target = self.resolve_tv_remote(entity)
+                except Exception:
+                    target = None
+                if target == advertised and not c.stopping():
+                    try:
+                        dispatch_start = time.monotonic()
+                        c.ha("services/remote/send_command", {"entity_id": target, "command": TV_KEYS[value]})
+                        times["ha_dispatch_ms"] = (time.monotonic() - dispatch_start) * 1000
+                        status = "reported"
+                    except Exception:
+                        status = "unknown"  # A key press cannot be safely replayed.
+        elif action in caps["features"]:
             if action in ("play", "pause") and value is None:
                 service = "media_play" if action == "play" else "media_pause"
             elif action == "volume" and isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and 0 <= value <= 1:
@@ -213,6 +271,7 @@ class MediaControls(threading.Thread):
             for entity, state in states.items():
                 if c.stopping():
                     return
+                self.refresh_tv_remote(entity)
                 if time.monotonic() - self.browsed_at.get(entity, -1000) > 180:
                     try:
                         self.browse(entity, state)

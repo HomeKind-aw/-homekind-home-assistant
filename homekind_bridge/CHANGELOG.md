@@ -1,3 +1,7 @@
+## 0.26.1 — 6 December 2026
+
+- Use the Belmelo TV remote to move up, down, left or right and select OK on a connected Android or Google TV. The connector uses the remote paired with the selected TV and the household’s existing media permissions.
+
 ## 0.26.0 — 2 December 2026
 
 - Keep selected household sensor changes on this hub while the internet is unavailable. After reconnection, check permissions again and send delayed readings using the original Home Assistant times. Current device status continues separately.
