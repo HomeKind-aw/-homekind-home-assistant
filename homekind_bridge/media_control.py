@@ -13,6 +13,8 @@ FEATURES = {"pause": 1, "volume": 4, "play": 16384}
 
 TV_KEYS = {"up": "DPAD_UP", "down": "DPAD_DOWN", "left": "DPAD_LEFT",
            "right": "DPAD_RIGHT", "ok": "DPAD_CENTER"}
+TV_MEDIA_KEYS = {"quieter": "VOLUME_DOWN", "louder": "VOLUME_UP", "mute": "VOLUME_MUTE",
+                 "play": "MEDIA_PLAY", "pause": "MEDIA_PAUSE", "back": "BACK", "home": "HOME"}
 # HA resolves registry relationships locally. Remote IDs never leave the home.
 TV_REMOTE_TEMPLATE = """{% set android = integration_entities('androidtv_remote') %}
 {% set candidates = device_entities(selected_device) | select('match', '^remote[.]')
@@ -161,7 +163,7 @@ class MediaControls(threading.Thread):
             for entity, state in states.items():
                 row = playback(state, self.choices.get(entity, {}))
                 if remotes.get(entity):
-                    row["features"].append("navigate")
+                    row["features"].extend(("navigate", "tv_media"))
                 rows.append(row)
         payload = {"players": rows, "radio": self.radio.catalogue() if connected else {"status": "unavailable", "country": "AU", "stations": []}}
         if c.stopping():
@@ -187,7 +189,8 @@ class MediaControls(threading.Thread):
         status = "failed"
         service = None
         data = {"entity_id": entity}
-        if action == "navigate" and isinstance(value, str) and value in TV_KEYS:
+        keymap = TV_KEYS if action == "navigate" else TV_MEDIA_KEYS if action == "tv_media" else {}
+        if isinstance(value, str) and value in keymap:
             with c.lock:
                 advertised = self.tv_remotes.get(entity)
             if advertised and current.get("state") not in (None, "unknown", "unavailable", "off", "standby"):
@@ -198,7 +201,7 @@ class MediaControls(threading.Thread):
                 if target == advertised and not c.stopping():
                     try:
                         dispatch_start = time.monotonic()
-                        c.ha("services/remote/send_command", {"entity_id": target, "command": TV_KEYS[value]})
+                        c.ha("services/remote/send_command", {"entity_id": target, "command": keymap[value]})
                         times["ha_dispatch_ms"] = (time.monotonic() - dispatch_start) * 1000
                         status = "reported"
                     except Exception:

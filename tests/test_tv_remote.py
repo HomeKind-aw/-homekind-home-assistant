@@ -38,7 +38,7 @@ class TVRemoteTest(unittest.TestCase):
             self.assertEqual(data["variables"], {"player": self.player, "selected_device": "device-a"})
             return self.responses
         if url.endswith("media-authorize"):
-            return {"authorised": self.allowed, "entity_id": self.player, "action": "navigate", "value": self.key}
+            return {"authorised": self.allowed, "entity_id": self.player, "action": getattr(self,"action","navigate"), "value": self.key}
         if url.endswith("send_command") and self.fail_send:
             raise TimeoutError
         return {}
@@ -58,6 +58,15 @@ class TVRemoteTest(unittest.TestCase):
         for key, command in TV_KEYS.items():
             self.assertEqual(self.dispatch(key), [{"entity_id": self.remote, "command": command}])
             self.assertEqual(self.calls[-1][1]["status"], "reported")
+
+    def test_media_keys_use_the_selected_remote(self):
+        self.action = "tv_media"
+        for key, command in {"quieter":"VOLUME_DOWN", "louder":"VOLUME_UP", "mute":"VOLUME_MUTE",
+                             "play":"MEDIA_PLAY", "pause":"MEDIA_PAUSE", "back":"BACK", "home":"HOME"}.items():
+            self.assertEqual(self.dispatch(key), [{"entity_id": self.remote, "command": command}])
+        self.assertEqual(self.dispatch("power"), [])
+        self.c.current[self.player]["state"] = "off"
+        self.assertEqual(self.dispatch("louder"), [])
 
     def test_rechecks_permission_local_routing_and_power(self):
         for value in ["power", {}, None]:

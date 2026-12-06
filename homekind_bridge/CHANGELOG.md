@@ -1,3 +1,7 @@
+## 0.26.3
+
+TV remotes support volume, mute, play, pause, back and home keys on a selected Android TV.
+
 ## 0.26.2 — 6 December 2026
 
 - Use the Belmelo TV remote to move up, down, left or right and select OK on a connected Android or Google TV. The connector uses the remote paired with the selected TV and the household’s existing media permissions.
