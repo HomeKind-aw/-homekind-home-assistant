@@ -1,3 +1,7 @@
+## 0.26.1 — 6 December 2026
+
+- Play a private routine voice message on a selected announcement speaker at the chosen volume.
+
 ## 0.26.0 — 2 December 2026
 
 - Keep selected household sensor changes on this hub while the internet is unavailable. After reconnection, check permissions again and send delayed readings using the original Home Assistant times. Current device status continues separately.

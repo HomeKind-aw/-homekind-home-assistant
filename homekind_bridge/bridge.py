@@ -25,7 +25,7 @@ from control_transport import JsonConnections, HACommands, CommandWake, Transpor
 
 from sensor_journal import Journal, TTL
 
-VERSION = "0.26.0"
+VERSION = "0.26.1"
 MAX_PENDING = 250
 MAX_OUTBOX_AGE = 86400
 HISTORY_CLASSES = {
