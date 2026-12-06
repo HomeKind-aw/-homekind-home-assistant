@@ -39,6 +39,8 @@ def playback(state, choices):
               "choices": [{"key": key, "label": item["label"]} for key, item in choices.items()]}
     if choices and features & (512 | 2048):
         result["features"].append("favourite")
+    if features & 1048576 and features & 512:
+        result["features"].append("voice")
     if features & 512:
         result["features"].append("radio")
     if result["state"] in ("playing", "paused", "buffering"):
@@ -212,6 +214,14 @@ class MediaControls(threading.Thread):
                 if target:
                     service = target["action"]
                     data.update(target["value"])
+            elif action == "voice" and isinstance(value, str):
+                message = re.fullmatch(r"[0-9a-f-]{36}:(100|[1-9]?[0-9])", value)
+                if message and all(re.fullmatch(r"[0-9a-f-]{36}", str(token[k])) for k in token):
+                    service = "play_media"
+                    stream = "https://saixlksmjzbakopvbsqv.supabase.co/functions/v1/routine-voice-audio"
+                    data.update(media_content_type="music", announce=True,
+                                media_content_id=stream + "?command=" + token["command_id"] + "&lease=" + token["lease_id"],
+                                extra={"volume": int(message.group(1))})
             elif action == "radio" and isinstance(value, str):
                 target = self.radio.resolve(value)
                 if target:
