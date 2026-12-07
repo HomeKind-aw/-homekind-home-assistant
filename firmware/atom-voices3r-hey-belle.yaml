@@ -1,5 +1,52 @@
-# Add to the existing M5Stack Atom VoiceS3R ESPHome device packages.
+# Opt-in on-device "Hey Belle" for the M5Stack Atom VoiceS3R.
+esp32:
+  framework:
+    components:
+      # esp-sr 2.6.0 uses compile_register.cmake, removed in esp-dl 3.3.16.
+      - name: espressif/esp-dl
+        ref: 3.3.15
+
 micro_wake_word:
   models:
     - id: belmelo_hey_belle_pilot_v1
-      model: https://raw.githubusercontent.com/HomeKind-aw/-homekind-home-assistant/61f12aff7928fb025b0c1f2c26543db3c2b8450a/belmelo_voice_setup/wake_words/belmelo_hey_belle_pilot_v1.json
+      model: https://raw.githubusercontent.com/HomeKind-aw/-homekind-home-assistant/80b7bb1cf678dd9187c583a3a12274dbd29aeb93/firmware/models/hey-belle-2026-12-07/hey-belle.json
+  on_wake_word_detected:
+    - lambda: |-
+        if (wake_word == "Hey Belle") {
+          ESP_LOGI("belmelo.wake", "Hey Belle detected");
+        }
+
+esphome:
+  # Limit the compiler memory needed on a Home Assistant Green.
+  compile_process_limit: 1
+  on_boot:
+    - priority: -100
+      then:
+        - lambda: |-
+            // On a fresh satellite install, default to Belle. Native preferences
+            // retain the household's choices across updates, including all-off.
+            auto has_saved_choice = [](const std::string &model_id) {
+              bool enabled;
+              return global_preferences->make_preference<bool>(fnv1_hash(model_id)).load(&enabled);
+            };
+            if (!has_saved_choice(id(belmelo_hey_belle_pilot_v1).get_id()) &&
+                !has_saved_choice(id(okay_nabu).get_id()) &&
+                !has_saved_choice(id(hey_jarvis).get_id()) &&
+                !has_saved_choice(id(hey_mycroft).get_id())) {
+              id(belmelo_hey_belle_pilot_v1).enable();
+              id(okay_nabu).disable();
+            }
+            ESP_LOGI("belmelo.wake", "Hey Belle 2026-12-07 is %s",
+                     id(belmelo_hey_belle_pilot_v1).is_enabled() ? "enabled" : "disabled");
+
+select:
+  - id: !extend wake_word_sensitivity
+    on_value:
+      - lambda: |-
+          if (x == "Slightly sensitive") {
+            id(belmelo_hey_belle_pilot_v1).set_probability_cutoff(252);
+          } else if (x == "Moderately sensitive") {
+            id(belmelo_hey_belle_pilot_v1).set_probability_cutoff(247);
+          } else if (x == "Very sensitive") {
+            id(belmelo_hey_belle_pilot_v1).set_probability_cutoff(239);
+          }
