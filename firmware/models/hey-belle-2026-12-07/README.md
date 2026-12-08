@@ -7,10 +7,10 @@
 In ESPHome Device Builder, edit the existing Atom VoiceS3R device. Under its existing `packages:` heading, place this line at the same indentation as `atom_voice:`. Replace any earlier `hey_belle:` line.
 
 ```yaml
-  hey_belle: github://HomeKind-aw/-homekind-home-assistant/firmware/atom-voices3r-hey-belle.yaml@belle-voices3r-pilot
+  hey_belle: {url: https://github.com/HomeKind-aw/-homekind-home-assistant.git, ref: belle-voices3r-pilot, file: firmware/atom-voices3r-hey-belle.yaml, refresh: always}
 ```
 
-Save and select **Update → Wirelessly**. The device compiles with its own Wi-Fi settings and pairing credentials. When it reconnects, its INFO log reports whether this version of Hey Belle is enabled. A detection produces a separate log event. Fresh satellites default to Belle. Saved selections, including muting the microphone, continue to apply.
+Save and select **Update → Wirelessly**. This line checks for the latest pilot firmware each time you build. The microphone keeps its Wi-Fi and pairing settings. After the 8 December update, its log includes `ready chime firmware 2026-12-08`. A detection produces a separate log event. Fresh satellites default to Belle. Saved selections, including muting the microphone, continue to apply.
 
 ## Asking a question and making a second request
 
