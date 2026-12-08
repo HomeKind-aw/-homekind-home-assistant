@@ -90,6 +90,15 @@ class TVRemoteTest(unittest.TestCase):
         self.c.allowlist.clear()
         self.assertEqual(self.dispatch("ok"), [])
 
+    def test_rapid_keys_reuse_route_until_registry_changes(self):
+        self.c.tv_registry_live = True
+        for index, key in enumerate(("right", "right", "ok")):
+            self.assertEqual(self.dispatch(key), [{"entity_id": self.remote, "command": TV_KEYS[key]}])
+            self.assertEqual(sum(url.endswith("/template") for url, _ in self.calls), int(index == 0))
+        self.c.tv_registry_epoch += 1
+        self.responses = ["remote.replaced"]
+        self.assertEqual(self.dispatch("ok"), [])
+
     def test_timeout_does_not_resend(self):
         self.fail_send = True
         self.assertEqual(len(self.dispatch("left")), 1)
