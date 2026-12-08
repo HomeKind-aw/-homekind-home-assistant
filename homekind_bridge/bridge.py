@@ -25,7 +25,7 @@ from control_transport import JsonConnections, HACommands, CommandWake, Transpor
 
 from sensor_journal import Journal, TTL
 
-VERSION = "0.26.3"
+VERSION = "0.26.4"
 MAX_PENDING = 250
 MAX_OUTBOX_AGE = 86400
 HISTORY_CLASSES = {
@@ -311,6 +311,8 @@ class Connector:
         self.stream_connected = False
         self.current = {}
         self.registry = {}
+        self.tv_registry_epoch = 0
+        self.tv_registry_live = False
         self.button_sources = {}
         self.native_button_sources = set()
         self.button_status = {}
@@ -420,7 +422,7 @@ class Connector:
         cached = self.cached_states([path[7:]]) if path.startswith("states/") and data is None else None
         if cached is not None:
             return self.enrich(cached[path[7:]])
-        if data is not None and self.control_socket and re.fullmatch(r"services/(light|switch|cover|fan|climate|media_player)/[a-z_]+", path):
+        if data is not None and self.control_socket and (path == "services/remote/send_command" or re.fullmatch(r"services/(light|switch|cover|fan|climate|media_player)/[a-z_]+", path)):
             _, domain, service = path.split("/")
             try:
                 return self.control_socket.call(domain, service, data, timeout=min(timeout, 3))
@@ -1089,6 +1091,9 @@ class HAStream:
             websocket.send(json.dumps({"id": ident, "type": "config/" + kind + "_registry/list"}))
         if self.c.button_sources:
             websocket.send(json.dumps({"id": 5, "type": "subscribe_events", "event_type": "homekind_button"}))
+        for ident, event in ((6, "entity_registry_updated"), (7, "device_registry_updated")):
+            websocket.send(json.dumps({"id": ident, "type": "subscribe_events", "event_type": event}))
+        live_registry_subscriptions = set()
         registries = {}
         self.next_id = 10
         self.button_requests, self.button_discovery = {}, {}
@@ -1110,6 +1115,12 @@ class HAStream:
                 if message.get("success") and isinstance(message.get("result"), list):
                     registries[message["id"]] = message["result"]
                     self.registry(registries)
+            elif message.get("id") in (6, 7):
+                with self.c.lock:
+                    if message.get("type") == "result" and message.get("success"):
+                        live_registry_subscriptions.add(message["id"])
+                        self.c.tv_registry_live = len(live_registry_subscriptions) == 2
+                    self.c.tv_registry_epoch += 1
             elif message.get("type") == "result":
                 self.button_result(websocket, message)
             elif message.get("type") == "event" and message.get("id") in self.button_routes:
@@ -1163,6 +1174,8 @@ class HAStream:
                 if self.connected_at is not None and time.monotonic() - self.connected_at >= 10:
                     delay = 2
                 with self.c.lock:
+                    self.c.tv_registry_live = False
+                    self.c.tv_registry_epoch += 1
                     self.c.stream_connected = False
                     self.c.next_sync = 0
                     self.c.wake.set()

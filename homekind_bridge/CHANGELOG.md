@@ -1,3 +1,7 @@
+## 0.26.4
+
+TV buttons reuse the local control connection and verified TV pairing during rapid presses. A registry change or reconnect invalidates the pairing.
+
 ## 0.26.3
 
 TV remotes support volume, mute, play, pause, back and home keys on a selected Android TV.

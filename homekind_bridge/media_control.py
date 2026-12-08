@@ -77,6 +77,8 @@ class MediaControls(threading.Thread):
         self.choices = {}
         self.tv_remotes = {}
         self.remote_checked = {}
+        self.tv_sessions = {}
+        self.remote_active_until = 0
         self.browsed_at = {}
         self.next_sync = 0
         self.last_payload = None
@@ -135,6 +137,27 @@ class MediaControls(threading.Thread):
                 and re.fullmatch(r"remote\.[a-z0-9_]{1,150}", result[0])):
             return result[0]
         return None
+
+    def session_target(self, entity):
+        c = self.connector
+        now = time.monotonic()
+        with c.lock:
+            details = c.registry.get(entity, {})
+            if (not c.stream_connected or entity not in c.allowlist or entity not in self.selected
+                    or details.get("ha_platform") != "androidtv_remote"):
+                self.tv_sessions.pop(entity, None)
+                return None
+            binding = (c.tv_registry_epoch, details.get("ha_device_id"))
+            session = self.tv_sessions.get(entity)
+            if c.tv_registry_live and session and session[0] == binding and now < session[1]:
+                return session[2]
+        target = self.resolve_tv_remote(entity)
+        with c.lock:
+            if binding[0] != c.tv_registry_epoch or not c.stream_connected:
+                return None
+            if c.tv_registry_live and target:
+                self.tv_sessions[entity] = (binding, now + 3, target)
+        return target
 
     def refresh_tv_remote(self, entity):
         if time.monotonic() - self.remote_checked.get(entity, -60) < 15:
@@ -195,11 +218,12 @@ class MediaControls(threading.Thread):
                 advertised = self.tv_remotes.get(entity)
             if advertised and current.get("state") not in (None, "unknown", "unavailable", "off", "standby"):
                 try:
-                    target = self.resolve_tv_remote(entity)
+                    target = self.session_target(entity)
                 except Exception:
                     target = None
                 if target == advertised and not c.stopping():
                     try:
+                        self.remote_active_until = time.monotonic() + 3
                         dispatch_start = time.monotonic()
                         c.ha("services/remote/send_command", {"entity_id": target, "command": keymap[value]})
                         times["ha_dispatch_ms"] = (time.monotonic() - dispatch_start) * 1000
@@ -248,6 +272,8 @@ class MediaControls(threading.Thread):
                 # A timeout can follow an accepted command. It must never be replayed.
                 status = "unknown"
         c.cloud("media-ack", {**token, "status": status})
+        if keymap and c.command_wake:
+            c.command_wake.signal("media")
         times["connector_total_ms"] = (time.monotonic()-started)*1000
         c.timing("media", claim, times)
         self.wake.set()
@@ -339,7 +365,8 @@ class MediaControls(threading.Thread):
                 if delay > .5:
                     c.halt.wait(delay)
                 else:
-                    c.wait_commands('media', .05 if claims else None)
+                    interval = .12 if time.monotonic() < self.remote_active_until else None
+                    c.wait_commands('media', .05 if claims else interval)
         finally:
             pool.shutdown(wait=True, cancel_futures=True)
             self.wake.set()
