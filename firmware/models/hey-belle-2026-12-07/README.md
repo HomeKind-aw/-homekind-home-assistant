@@ -12,6 +12,10 @@ In ESPHome Device Builder, edit the existing Atom VoiceS3R device. Under its exi
 
 Save and select **Update → Wirelessly**. The device compiles with its own Wi-Fi settings and pairing credentials. When it reconnects, its INFO log reports whether this version of Hey Belle is enabled. A detection produces a separate log event. Fresh satellites default to Belle. Saved selections, including muting the microphone, continue to apply.
 
+## Asking a question and making a second request
+
+With the 8 December responsiveness update, say “Hey Belle”. The short chime means Home Assistant has started listening. Then say your command. If Belle is speaking, say “Hey Belle” again. The microphone can stop the spoken reply and will chime when ready for the next command. If it is still processing the first command, it briefly waits for that command before taking the next one. The wake sound follows the device’s existing preference.
+
 ## Detector and replay results
 
 The detector uses the signed feature values produced by ESPHome. It corrects the input scale in the original classifier and adds classifiers trained on short calls and on speech mixed with other voices. The background-trained classifier requires corroboration from the other classifiers. Detection uses the satellite's voice activity gate. Household recordings were excluded from training.
