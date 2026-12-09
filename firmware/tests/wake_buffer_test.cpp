@@ -24,7 +24,10 @@ int main() {
   assert(!f.b.arm()); assert(f.get().empty()); f.b.release();
   assert(f.get(4) == "hey "); assert(f.get(4) == "firs"); f.audio("s");
   assert(f.get() == "t words"); f.b.stop_stream(); assert(f.get().empty());
-  f.audio("start"); assert(f.b.arm()); f.audio("disconnected"); f.b.enable(false);
+  f.audio("s"); f.audio("t"); f.audio("a"); f.audio("rt");
+  assert(std::all_of(f.memory.begin() + 3, f.memory.end(), [](uint8_t v){ return v == 0; }));
+  assert(f.b.arm()); f.audio("disconnected"); f.b.enable(false);
+  assert(std::all_of(f.memory.begin(), f.memory.end(), [](uint8_t v){ return v == 0; }));
   f.audio("private"); assert(!f.b.claim()); f.b.release(); assert(f.get().empty());
   f.b.enable(true); f.audio("new"); assert(f.b.arm()); assert(f.b.claim()); f.b.release();
   assert(f.get() == "new"); f.b.stop_stream();

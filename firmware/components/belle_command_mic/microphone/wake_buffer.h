@@ -14,12 +14,16 @@ class WakeBuffer {
     data_ = memory; capacity_ = capacity; tail_ = std::min(tail, capacity);
   }
   void enable(bool enabled) {
+    if (data_) std::memset(data_, 0, capacity_);
     size_ = read_ = 0;
     mode_ = enabled && data_ ? Mode::IDLE : Mode::DISABLED;
   }
   void cancel() { if (mode_ != Mode::DISABLED) enable(true); }
   bool arm() {
     if (mode_ != Mode::IDLE) return false;
+    // Unwrap the short idle ring before using the larger command storage.
+    if (read_) std::rotate(data_, data_ + read_, data_ + tail_);
+    read_ = 0;
     mode_ = Mode::QUEUED;
     return true;
   }
@@ -40,11 +44,11 @@ class WakeBuffer {
     size_t limit = mode_ == Mode::IDLE ? tail_ : capacity_;
     if (len > limit || size_ > limit - len) {
       if (mode_ != Mode::IDLE) { mode_ = Mode::OVERFLOW; size_ = 0; return; }
-      if (len >= limit) { data += len - limit; len = limit; size_ = 0; }
-      else if (auto excess = size_ + len - limit) { read_ = (read_ + excess) % capacity_; size_ -= excess; }
+      if (len >= limit) { data += len - limit; len = limit; size_ = read_ = 0; }
+      else if (auto excess = size_ + len - limit) { read_ = (read_ + excess) % limit; size_ -= excess; }
     }
-    const auto write = (read_ + size_) % capacity_;
-    const auto first = std::min(len, capacity_ - write);
+    const auto write = (read_ + size_) % limit;
+    const auto first = std::min(len, limit - write);
     std::memcpy(data_ + write, data, first);
     std::memcpy(data_, data + first, len - first);
     size_ += len;
