@@ -6,6 +6,19 @@ esp32:
       - name: espressif/esp-dl
         ref: 3.3.15
 
+external_components:
+  - source:
+      type: git
+      url: https://github.com/HomeKind-aw/-homekind-home-assistant.git
+      ref: 41e03708a47d13fa8f633554b5f1fe1b34f9d49c
+      path: firmware/components
+    components: [belle_command_mic]
+
+microphone:
+  - platform: belle_command_mic
+    id: belle_command_input
+    microphone: voice_mic
+
 micro_wake_word:
   models:
     - id: belmelo_hey_belle_pilot_v1
@@ -57,79 +70,72 @@ micro_wake_word:
                                     - voice_assistant.start:
                                         wake_word: !lambda return wake_word;
 
-globals:
-  - id: belle_ready_chime
-    type: bool
-    restore_value: false
-    initial_value: "false"
-
 voice_assistant:
+  microphone: belle_command_input
   on_listening:
-    - if:
-        condition:
-          lambda: return id(belle_ready_chime);
-        then:
-          - lambda: id(belle_ready_chime) = false;
-          - if:
-              condition:
-                and:
-                  - switch.is_off: mute
-                  - switch.is_off: timer_ringing
-                  - switch.is_on: wake_sound
-              then:
-                - script.execute:
-                    id: play_sound
-                    priority: false
-                    sound_file: "wake_word_sound"
-  on_error:
-    - lambda: id(belle_ready_chime) = false;
+    - lambda: id(belle_command_input).listening();
+  on_client_connected:
+    - lambda: id(belle_command_input).enable_capture(!id(mute).state);
   on_client_disconnected:
     - script.stop: belle_take_turn
-    - lambda: id(belle_ready_chime) = false;
+    - lambda: id(belle_command_input).enable_capture(false);
 
 switch:
   - id: !extend mute
+    # The base uses implicit microphone.mute with one mic. With two mic
+    # entities explicitly apply the switch to the physical input.
+    on_turn_on:
+      then:
+        - microphone.mute: voice_mic
+        - script.stop: belle_take_turn
+        - lambda: id(belle_command_input).enable_capture(false);
+        - script.execute: set_idle_or_mute_phase
+    on_turn_off:
+      then:
+        - microphone.unmute: voice_mic
+        - script.execute: start_wake_word
+        - script.execute: set_idle_or_mute_phase
+        - if:
+            condition:
+              voice_assistant.connected:
+            then:
+              - lambda: id(belle_command_input).enable_capture(true);
+  - id: !extend timer_ringing
     on_turn_on:
       - script.stop: belle_take_turn
-      - lambda: id(belle_ready_chime) = false;
+      - lambda: id(belle_command_input).cancel();
 
 script:
   - id: belle_take_turn
     mode: single
     then:
-      - logger.log:
-          level: INFO
-          tag: belmelo.wake
-          format: "Hey Belle detected"
-      # Keep an earlier command intact while Assist decides what to do. A
-      # repeated detection in the same listening window is already being heard.
       - if:
           condition:
             and:
-              - voice_assistant.is_running:
-              - lambda: return id(voice_assistant_phase) == ${voice_assist_listening_phase_id} || id(belle_ready_chime);
+              - voice_assistant.connected:
+              # A duplicate while Assist is already recording is part of that
+              # utterance. A new wake during processing gets its own capture.
+              - lambda: return !id(belle_command_input).is_running();
+              - lambda: return id(belle_command_input).arm();
           then:
-            - script.stop: belle_take_turn
-      - wait_until:
-          condition:
-            or:
-              - not:
-                  voice_assistant.is_running:
-              - lambda: return id(voice_assistant_phase) == ${voice_assist_replying_phase_id};
-              - media_player.is_announcing: external_media_player
-          timeout: 5s
-      - if:
-          condition:
-            and:
-              - switch.is_off: mute
-              - switch.is_off: timer_ringing
-              - or:
-                  - lambda: return id(voice_assistant_phase) == ${voice_assist_replying_phase_id};
-                  - media_player.is_announcing: external_media_player
-          then:
+            - logger.log:
+                level: INFO
+                tag: belmelo.wake
+                format: "Hey Belle detected, capturing command"
+            # Keep commands which have already been submitted intact while
+            # recording the next utterance locally. Interrupt a spoken reply.
+            - wait_until:
+                condition:
+                  or:
+                    - not:
+                        voice_assistant.is_running:
+                    - lambda: return id(voice_assistant_phase) == ${voice_assist_replying_phase_id};
+                timeout: 5s
             - if:
                 condition:
-                  voice_assistant.is_running:
+                  and:
+                    - voice_assistant.is_running:
+                    - lambda: return id(voice_assistant_phase) == ${voice_assist_replying_phase_id};
                 then:
                   - voice_assistant.stop:
             - if:
@@ -146,23 +152,30 @@ script:
                         voice_assistant.is_running:
                     - not:
                         media_player.is_announcing: external_media_player
-                timeout: 2500ms
-      - if:
-          condition:
-            and:
-              - voice_assistant.connected:
-              - switch.is_off: mute
-              - switch.is_off: timer_ringing
-              - not:
-                  voice_assistant.is_running:
-              - not:
-                  media_player.is_announcing: external_media_player
-          then:
-            - lambda: id(belle_ready_chime) = true;
-            - voice_assistant.start:
-                wake_word: "Hey Belle"
+                timeout: 2s
+            - if:
+                condition:
+                  and:
+                    - voice_assistant.connected:
+                    - switch.is_off: mute
+                    - switch.is_off: timer_ringing
+                    - not:
+                        voice_assistant.is_running:
+                    - not:
+                        media_player.is_announcing: external_media_player
+                    - lambda: return id(belle_command_input).claim();
+                then:
+                  - voice_assistant.start:
+                      wake_word: "Hey Belle"
+                else:
+                  - lambda: id(belle_command_input).cancel();
+                  - logger.log:
+                      level: WARN
+                      tag: belmelo.wake
+                      format: "Previous turn still busy or microphone unavailable, command discarded"
 
 esphome:
+  min_version: 2026.11.2
   # Limit the compiler memory needed on a Home Assistant Green.
   compile_process_limit: 1
   on_boot:
@@ -182,7 +195,7 @@ esphome:
               id(belmelo_hey_belle_pilot_v1).enable();
               id(okay_nabu).disable();
             }
-            ESP_LOGI("belmelo.wake", "Hey Belle 2026-12-07 is %s (ready chime firmware 2026-12-08)",
+            ESP_LOGI("belmelo.wake", "Hey Belle 2026-12-07 is %s (continuous phrase capture 2026-12-09)",
                      id(belmelo_hey_belle_pilot_v1).is_enabled() ? "enabled" : "disabled");
 
 select:

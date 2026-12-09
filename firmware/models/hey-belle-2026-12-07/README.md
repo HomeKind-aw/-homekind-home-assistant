@@ -1,6 +1,6 @@
 # Hey Belle for the M5Stack Atom VoiceS3R
 
-7 December 2026 · Opt-in firmware pilot
+9 December 2026 · Opt-in firmware pilot
 
 ## Install on an existing microphone
 
@@ -10,11 +10,15 @@ In ESPHome Device Builder, edit the existing Atom VoiceS3R device. Under its exi
   hey_belle: {url: https://github.com/HomeKind-aw/-homekind-home-assistant.git, ref: belle-voices3r-pilot, file: firmware/atom-voices3r-hey-belle.yaml, refresh: always}
 ```
 
-Save and select **Update → Wirelessly**. This line checks for the latest pilot firmware each time you build. The microphone keeps its Wi-Fi and pairing settings. After the 8 December update, its log includes `ready chime firmware 2026-12-08`. A detection produces a separate log event. Fresh satellites default to Belle. Saved selections, including muting the microphone, continue to apply.
+Save and select **Update → Wirelessly**. This line checks for the latest pilot firmware each time you build. The microphone keeps its Wi-Fi and pairing settings. The 9 December package requires ESPHome 2026.11.2 or later. Its startup log includes `continuous phrase capture 2026-12-09`. A detection produces a separate log event. Fresh satellites default to Belle. Saved selections, including muting the microphone, continue to apply.
 
 ## Asking a question and making a second request
 
-With the 8 December responsiveness update, say “Hey Belle”. The short chime means Home Assistant has started listening. Then say your command. If Belle is speaking, say “Hey Belle” again. The microphone can stop the spoken reply and will chime when ready for the next command. If it is still processing the first command, it briefly waits for that command before taking the next one. The wake sound follows the device’s existing preference.
+Say “Hey Belle, turn off the living room lights” in one breath. The microphone starts capturing as soon as it detects Belle. There is no ready chime for this phrase. If Belle is speaking, you can say “Hey Belle” and your next command together. If Belle asks a follow-up, answer the question directly when the conversation continues.
+
+The Atom keeps a rolling 192 milliseconds of microphone input in memory while wake detection is available. A detected “Hey Belle” keeps the beginning of the request and captures the following speech locally while Home Assistant starts listening. The buffer holds up to eight seconds during a busy handover. Muting or disconnecting the microphone discards the pending audio. Processing a previous request, Wi-Fi and the speech service can affect when the next action completes.
+
+Software checks cover the input buffer and its handover to Assist. Detection and timing at room distance still need a spoken test on the installed device.
 
 ## Detector and replay results
 
