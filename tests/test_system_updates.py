@@ -50,6 +50,7 @@ class SystemUpdateTests(unittest.TestCase):
         if path=='/os/info': return dict(self.os)
         if path=='/jobs/'+'b'*32: return {'done':True,'errors':[],'child_jobs':[],'reference':'abcd1234'}
         if path=='/jobs/'+'c'*32: return {'done':True,'errors':[],'child_jobs':[]}
+        if path=='/backups/info': return {'backups':[{'name':'Belmelo before core 2026.10.1','slug':'abcd1234'}]}
         if path=='/backups/abcd1234/info':
             return {'slug':'abcd1234','type':'full','protected':not self.bad_backup,
                 'homeassistant':'2026.10.1','homeassistant_exclude_database':False,
@@ -269,6 +270,30 @@ class SystemUpdateTests(unittest.TestCase):
         self.assertEqual(self.engine.job['phase'],'update')
         self.assertEqual([p for p,b in self.posts].count('/backups/new/full'),2)
         self.assertEqual([p for p,b in self.posts].count('/core/update'),1)
+
+    def test_missing_reference_recovers_only_matching_verified_backup(self):
+        self.through_backup()
+        self.fail_route = '/core/check'
+        self.engine.step()
+        self.engine.job['backup_id'] = None
+        self.engine.save()
+        operation = self.extra['homekind_operation']
+        self.extra['homekind_operation'] = 'another-operation'
+        self.engine = self.new()
+        self.engine.step()
+        self.assertEqual(self.engine.job['phase'], 'failed')
+        self.extra['homekind_operation'] = operation
+        self.fail_route = None
+        self.engine.step()
+        self.assertEqual(self.engine.job['phase'], 'cancelled')
+        self.now += 86400
+        self.through_backup()
+        self.engine.step()
+        self.engine.step()
+        self.engine.step()
+        self.now += 61
+        self.engine.step()
+        self.assertEqual(self.engine.job['phase'], 'healthy')
 
     def test_second_configuration_failure_is_not_retried(self):
         self.through_backup();self.fail_route='/core/check';self.engine.step();self.engine.step()
