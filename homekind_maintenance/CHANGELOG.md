@@ -1,3 +1,7 @@
+## 0.2.9
+
+Recover a missing full-backup reference by matching the maintenance operation before retrying an approved Core update.
+
 ## 0.2.7 · 22 November 2026
 
 - Allow up to five minutes for Supervisor's synchronous Core configuration check instead of the ordinary 25-second request timeout.

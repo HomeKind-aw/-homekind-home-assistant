@@ -107,6 +107,22 @@ class SystemUpdater:
             inflight=None)
         return verdict['eligible']
 
+    def resolve_backup(self):
+        job = self.job
+        if job['backup_id']:
+            return
+        name = 'Belmelo before ' + job['component'] + ' ' + job['before']
+        entries = self.c.supervisor('/backups/info', timeout=5).get('backups', [])
+        for entry in entries:
+            slug = entry.get('slug') if isinstance(entry, dict) else None
+            if not isinstance(slug, str) or not BACKUP.fullmatch(slug) or entry.get('name') != name:
+                continue
+            info = self.c.supervisor('/backups/' + slug + '/info', timeout=5)
+            if (info.get('extra') or {}).get('homekind_operation') == job['id']:
+                job['backup_id'] = slug
+                return
+        raise MaintenanceError('No backup matching this maintenance operation was found.')
+
     def backup(self):
         j = self.job
         if not isinstance(j['backup_id'],str) or not BACKUP.fullmatch(j['backup_id']):
@@ -163,7 +179,7 @@ class SystemUpdater:
         """One fresh attempt per exact Core target; never replay a dispatched POST."""
         j = self.job
         marker = self.c.directory / 'system-retries' / (j['component'] + '-' + j['target'] + '.json')
-        if j['component'] != 'core' or j['stage'] != 'backup' or not j['backup_id'] or marker.exists():
+        if j['component'] != 'core' or j['stage'] != 'backup' or marker.exists():
             return
         enabled, scope = self.local()
         data = self.journal.read()
@@ -172,6 +188,7 @@ class SystemUpdater:
         if not self.authorise() or not self.approved(j['component'], j['target']) or not self.ready():
             return
         try:
+            self.resolve_backup()
             self.backup()
             info = self.c.supervisor('/core/info', timeout=2)
             if info.get('version') != j['before'] or info.get('version_latest') != j['target'] or info.get('version_pending'):
@@ -267,7 +284,10 @@ class SystemUpdater:
                 if not job_finished(progress):
                     return
                 if j['phase'] == 'backup':
-                    j['backup_id']=progress.get('reference');self.backup();j['phase']='backup_done'
+                    j['backup_id'] = progress.get('reference')
+                    self.resolve_backup()
+                    self.backup()
+                    j['phase'] = 'backup_done'
                 else:
                     j.update(phase='verify',stage='verify',healthy_since=None)
                 self.save()
