@@ -1,0 +1,15 @@
+# Compile-only fixture for the supported M5Stack Atom VoiceS3R.
+packages:
+  atom_voice:
+    url: https://github.com/m5stack/esphome-yaml.git
+    ref: 6cb5ce5059ff80be28f31c898e1c099083ed1d77  # 2026.10.0
+    file: common/atom-voices3r-satellite-base.yaml
+  hey_belle: !include ../atom-voices3r-hey-belle.yaml
+
+esphome:
+  name: belle-build-check
+  compile_process_limit: 3
+
+wifi:
+  ssid: "compile-check"
+  password: "compile-check-only"

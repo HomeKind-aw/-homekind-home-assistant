@@ -1,0 +1,29 @@
+name: Verify Atom VoiceS3R firmware
+
+on:
+  pull_request:
+    paths: ['firmware/**', '.github/workflows/voice-firmware.yml']
+  push:
+    branches: [belle-voices3r-pilot]
+    paths: ['firmware/**', '.github/workflows/voice-firmware.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Replay microphone handovers
+        run: |
+          g++ -std=c++17 -Wall -Werror firmware/tests/wake_buffer_test.cpp -o "$RUNNER_TEMP/belle-capture-test"
+          "$RUNNER_TEMP/belle-capture-test"
+      - name: Build the supported satellite
+        run: |
+          python3 -m venv "$RUNNER_TEMP/esphome"
+          "$RUNNER_TEMP/esphome/bin/pip" install esphome==2026.11.2
+          "$RUNNER_TEMP/esphome/bin/esphome" compile firmware/tests/atom-voices3r-test.yaml
