@@ -1,3 +1,7 @@
+## 0.26.5
+
+Belle can ask an eligible, selected Android TV to turn on or off through Home Assistant. The connector checks the TV’s supported actions and reports when Home Assistant confirms its power state.
+
 ## 0.26.4
 
 TV buttons reuse the local control connection and verified TV pairing during rapid presses. A registry change or reconnect invalidates the pairing.
