@@ -9,6 +9,14 @@ import time
 from radio_directory import RadioDirectory
 
 FEATURES = {"pause": 1, "volume": 4, "play": 16384}
+TV_POWER_FEATURES = {"on": 128, "off": 256}  # MediaPlayerEntityFeature.TURN_ON and TURN_OFF
+TV_ON_STATES = {"on", "idle", "playing", "paused", "buffering"}
+TV_OFF_STATES = {"off", "standby"}
+TV_POWER_TEMPLATE = """{% if player in integration_entities('androidtv_remote')
+   and device_id(player) == selected_device and state_attr(player, 'device_class') == 'tv' %}
+{{ {'state': states(player), 'features': state_attr(player, 'supported_features'),
+    'assumed': state_attr(player, 'assumed_state') | default(false, true)} | to_json }}
+{% else %}{}{% endif %}"""
 
 
 TV_KEYS = {"up": "DPAD_UP", "down": "DPAD_DOWN", "left": "DPAD_LEFT",
@@ -123,6 +131,59 @@ class MediaControls(threading.Thread):
         self.choices[entity] = found
         self.browsed_at[entity] = time.monotonic()
 
+    def tv_power_device(self, entity):
+        # Caller holds the connector lock. The local HA device ID never leaves the home.
+        c = self.connector
+        entry = c.registry.get(entity, {})
+        if (entity in self.selected and entity in c.allowlist and entity.startswith("media_player.")
+                and c.stream_connected and entry.get("ha_platform") == "androidtv_remote"):
+            return entry.get("ha_device_id")
+        return None
+
+    def execute_tv_power(self, entity, action, times):
+        c = self.connector
+        with c.lock:
+            device = self.tv_power_device(entity)
+            epoch = c.tv_registry_epoch
+        if not device:
+            return "failed"
+
+        def read():
+            return c.ha("template", {"template": TV_POWER_TEMPLATE,
+                                     "variables": {"player": entity, "selected_device": device}}, timeout=3)
+
+        def matches(report):
+            return (report.get("assumed") is False
+                    and report.get("state") in (TV_ON_STATES if action == "on" else TV_OFF_STATES))
+
+        try:
+            before = read()
+        except Exception:
+            return "failed"  # No service call yet.
+        if (not isinstance(before, dict) or type(before.get("features")) is not int
+                or not before["features"] & TV_POWER_FEATURES[action]
+                or before.get("state") not in TV_ON_STATES | TV_OFF_STATES):
+            return "failed"
+        with c.lock:
+            if c.stopping() or self.tv_power_device(entity) != device or c.tv_registry_epoch != epoch:
+                return "failed"
+        if matches(before):
+            return "confirmed"
+        start = time.monotonic()
+        try:
+            # Use HA's directional service. Never emit a POWER button press or retry a timeout.
+            c.ha("services/media_player/turn_" + action, {"entity_id": entity}, timeout=3)
+        except Exception:
+            return "unknown"
+        times["ha_dispatch_ms"] = (time.monotonic() - start) * 1000
+        try:
+            after = read()
+            if isinstance(after, dict) and matches(after):
+                return "confirmed"
+        except Exception:
+            pass  # HA accepted the service; later observations can show the physical outcome.
+        return "reported"
+
     def resolve_tv_remote(self, entity):
         c = self.connector
         with c.lock:
@@ -181,18 +242,32 @@ class MediaControls(threading.Thread):
             states = {key: dict(value) for key, value in c.current.items() if key in self.selected and key in c.allowlist}
             connected = c.stream_connected
             remotes = dict(self.tv_remotes)
+            tvs = {entity for entity in states if self.tv_power_device(entity)}
         rows = []
         if connected:
             for entity, state in states.items():
                 row = playback(state, self.choices.get(entity, {}))
                 if remotes.get(entity):
                     row["features"].extend(("navigate", "tv_media"))
+                if entity in tvs and row["state"] in TV_ON_STATES | TV_OFF_STATES:
+                    attrs = state.get("attributes", {})
+                    flags = attrs.get("supported_features")
+                    if attrs.get("device_class") == "tv" and type(flags) is int:
+                        row["features"].extend(name for name, flag in TV_POWER_FEATURES.items() if flags & flag)
                 rows.append(row)
         payload = {"players": rows, "radio": self.radio.catalogue() if connected else {"status": "unavailable", "country": "AU", "stations": []}}
         if c.stopping():
             return
         if force or payload != self.last_payload or (self.selected and time.monotonic() >= self.next_sync):
-            c.cloud("media-sync", payload)
+            try:
+                c.cloud("media-sync", payload)
+            except Exception as exc:
+                # Servers before TV power accept at most eight feature names per player.
+                if str(exc) != "HTTP 400" or not any(len(row["features"]) > 8 for row in rows):
+                    raise
+                legacy = [{**row, "features": [f for f in row["features"] if f not in TV_POWER_FEATURES]}
+                          for row in rows]
+                c.cloud("media-sync", {**payload, "players": legacy})
             self.last_payload = payload
             self.next_sync = time.monotonic() + 10
 
@@ -213,7 +288,9 @@ class MediaControls(threading.Thread):
         service = None
         data = {"entity_id": entity}
         keymap = TV_KEYS if action == "navigate" else TV_MEDIA_KEYS if action == "tv_media" else {}
-        if isinstance(value, str) and value in keymap:
+        if action in TV_POWER_FEATURES and value is None:
+            status = self.execute_tv_power(entity, action, times)
+        elif isinstance(value, str) and value in keymap:
             with c.lock:
                 advertised = self.tv_remotes.get(entity)
             if advertised and current.get("state") not in (None, "unknown", "unavailable", "off", "standby"):
