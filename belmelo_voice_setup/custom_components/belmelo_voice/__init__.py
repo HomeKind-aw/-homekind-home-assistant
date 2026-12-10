@@ -12,7 +12,10 @@ _LOGGER = logging.getLogger(__name__)
 PLATFORMS = [Platform.STT, Platform.CONVERSATION, Platform.TTS]
 
 async def async_setup_entry(hass, entry):
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = BelleClient(async_get_clientsession(hass), entry.data)
+    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = BelleClient(
+        async_get_clientsession(hass), entry.data,
+        wake_connector=lambda lane: hass.bus.async_fire("belmelo_voice_control_ready", {"lane":lane}),
+    )
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     client = hass.data[DOMAIN][entry.entry_id]
     connection = SatelliteConnection(hass, entry, client)

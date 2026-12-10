@@ -9,6 +9,17 @@ import wave
 from weakref import WeakKeyDictionary
 from aiohttp import ClientError, ClientTimeout
 from .const import API_URL, MAX_PCM, MAX_REPLY
+from .audio_stream import pcm_chunks
+from .local_actions import local_power_intent
+
+PCM_STREAM_TYPE = "application/vnd.belmelo.pcm-stream"
+
+ACKNOWLEDGEMENT_REPLY_AGE = 15
+MAX_ACKNOWLEDGEMENT_BYTES = 65536
+# Assist hashes the exact speech string before calling this adapter's TTS
+# engine. Separate the two fixed clips from each other and earlier HA entries
+# without changing the visible receipt or the exact text sent to the gateway.
+ACKNOWLEDGEMENT_CACHE_SUFFIX = {"female":"\u2063", "male":"\u2063\u2063"}
 
 class VoiceConnectionError(Exception):
     """A public, credential-free connection error."""
@@ -29,7 +40,7 @@ async def _request(session, *, data=None, headers=None, audio=None):
     """Never retry a request whose physical or paid outcome may be unknown."""
     try:
         async with session.post(API_URL, json=data if audio is None else None,
-            data=audio, headers=headers, timeout=ClientTimeout(total=35),
+            data=audio, headers=headers, timeout=ClientTimeout(total=50 if headers and headers.get("Content-Type") == PCM_STREAM_TYPE else 35),
             allow_redirects=False) as response:
             maximum = MAX_REPLY if response.headers.get("Content-Type", "").startswith("audio/") else 65536
             chunks, size = [], 0
@@ -52,18 +63,22 @@ async def pair(session, code: str, token: str):
     return await _request(session, data={"operation":"pair", "pairing_code":code.strip().lower(), "token":token})
 
 class BelleClient:
-    def __init__(self, session, data):
+    def __init__(self, session, data, *, wake_connector=None):
         self.session = session
         self.endpoint = data["endpoint_id"]
         self.token = data["token"]
         self.microphone = data["microphone"]
         self.name = data["name"]
         self.lock = asyncio.Lock()
+        self.stream_supported = False
+        self.local_power_supported = False
+        self.wake_connector = wake_connector
         # Assist awaits transcription and conversation in the same run task.
         # An aborted run must neither block nor lend its turn ID to a new run.
         self.pending = WeakKeyDictionary()
         self.history = OrderedDict()
         self.replies = OrderedDict()
+        self.acknowledgements = {}
 
     def headers(self, turn, *, audio=False):
         return {"Authorization":"Bearer " + self.token,
@@ -74,7 +89,11 @@ class BelleClient:
         body = {"operation":"sync", "runtime":runtime}
         if event is not None:
             body["event"] = event
-        return await _request(self.session, data=body, headers=self.headers(str(uuid.uuid4())))
+        value = await _request(self.session, data=body, headers=self.headers(str(uuid.uuid4())))
+        capabilities = value.get("capabilities") if isinstance(value, dict) else None
+        self.stream_supported = isinstance(capabilities, dict) and capabilities.get("pcm_stream_v1") is True
+        self.local_power_supported = isinstance(capabilities, dict) and capabilities.get("local_power_v1") is True
+        return value
 
     async def transcribe(self, stream):
         if self.lock.locked():
@@ -83,22 +102,44 @@ class BelleClient:
         assert request_task is not None
         async with self.lock:
             self.pending.pop(request_task, None)
-            chunks = []
-            size = 0
-            async for chunk in stream:
-                size += len(chunk)
-                if size > MAX_PCM + 44:
-                    raise VoiceConnectionError("Use a shorter voice request.")
-                chunks.append(chunk)
-            raw = b"".join(chunks)
-            # Assist normally delivers PCM. Accept a complete standard WAV too.
-            if raw.startswith(b"RIFF") and raw[8:12] == b"WAVE":
-                with wave.open(io.BytesIO(raw), "rb") as reader:
-                    if (reader.getnchannels(), reader.getsampwidth(), reader.getframerate()) != (1, 2, 16000):
-                        raise VoiceConnectionError("The microphone audio format is unsupported.")
-                    raw = reader.readframes(reader.getnframes())
             turn = str(uuid.uuid4())
-            value = await _request(self.session, audio=make_wave(raw), headers=self.headers(turn, audio=True))
+            headers = self.headers(turn, audio=True)
+            if self.stream_supported:
+                headers["Content-Type"] = PCM_STREAM_TYPE
+                writer = None
+
+                async def upload():
+                    nonlocal writer
+                    writer = asyncio.current_task()
+                    try:
+                        async for chunk in pcm_chunks(stream):
+                            yield chunk
+                    finally:
+                        writer = None
+
+                audio = upload()
+                try:
+                    value = await _request(self.session, audio=audio, headers=headers)
+                finally:
+                    # aiohttp can still be awaiting microphone audio in its writer
+                    # when Assist cancels or the gateway returns an early response.
+                    if writer is not None and writer is not request_task:
+                        writer.cancel()
+                        await asyncio.gather(writer, return_exceptions=True)
+                    await audio.aclose()
+                if not isinstance(value, dict) or value.get("turn_id") != turn:
+                    raise VoiceConnectionError("Belle could not match this voice request.")
+            else:
+                # Select the original transport before consuming this run. A streamed
+                # request is never submitted again after an uncertain response.
+                try:
+                    raw = bytearray()
+                    async for chunk in pcm_chunks(stream):
+                        raw.extend(chunk)
+                    audio = make_wave(raw)
+                except ValueError as err:
+                    raise VoiceConnectionError(str(err)) from err
+                value = await _request(self.session, audio=audio, headers=headers)
             if not isinstance(value.get("text"), str) or not value["text"].strip():
                 raise VoiceConnectionError("Belle did not catch a request.")
             self.pending[request_task] = (turn, value["text"], time.monotonic())
@@ -111,27 +152,57 @@ class BelleClient:
             raise VoiceConnectionError("A voice request is already in progress.")
         async with self.lock:
             pending = self.pending.pop(asyncio.current_task(), None)
-            if pending and pending[1] == text and time.monotonic() - pending[2] < 45:
-                turn = pending[0]
-            else:
-                turn = str(uuid.uuid4())
+            recognised_here = pending is not None and pending[1] == text and time.monotonic() - pending[2] < 45
+            turn = pending[0] if recognised_here else str(uuid.uuid4())
             previous = self.history.get(conversation_id)
             body = {"operation":"converse", "text":text}
             if previous and time.monotonic() - previous[1] < 280:
                 body["previous_turn_id"] = previous[0]
-            value = await _request(self.session, data=body, headers=self.headers(turn))
+            value = None
+            if (self.local_power_supported and recognised_here and device_id == self.microphone
+                    and "previous_turn_id" not in body):
+                intent = local_power_intent(text)
+                if intent is not None:
+                    result = await _request(self.session, data={"operation":"local_power", "text":text, **intent},
+                                            headers=self.headers(turn))
+                    if not isinstance(result, dict) or type(result.get("handled")) is not bool:
+                        raise VoiceConnectionError("Belle could not confirm this control request.")
+                    if result["handled"]:
+                        lane = "media" if intent["target"] == "tv" else "device"
+                        if result.get("turn_id") != turn or result.get("lane") != lane:
+                            raise VoiceConnectionError("Belle could not match this control request.")
+                        value = result
+                        if self.wake_connector:
+                            self.wake_connector(lane)
+            if value is None:
+                value = await _request(self.session, data=body, headers=self.headers(turn))
             if not isinstance(value.get("text"), str) or not value["text"]:
                 raise VoiceConnectionError("Belle returned an empty reply.")
-            self.history[conversation_id] = (turn, time.monotonic())
-            self.replies[value["text"]] = (turn, time.monotonic())
+            issued_at = time.monotonic()
+            voice = value.get("acknowledgement_voice")
+            if not isinstance(voice, str) or voice not in ACKNOWLEDGEMENT_CACHE_SUFFIX or value.get("silent") is True:
+                voice = None
+            caption = value["text"]
+            playback_text = caption + ACKNOWLEDGEMENT_CACHE_SUFFIX.get(voice, "")
+            self.history[conversation_id] = (turn, issued_at)
+            self.replies[playback_text] = (turn, issued_at, voice, caption)
             while len(self.history) > 16:
                 self.history.popitem(last=False)
             while len(self.replies) > 16:
                 self.replies.popitem(last=False)
-            return value
+            return {**value, "playback_text":playback_text}
 
     async def speak(self, message):
         item = self.replies.get(message)
         if item is None or time.monotonic() - item[1] > 280:
             raise VoiceConnectionError("Choose a current Belle reply.")
-        return await _request(self.session, data={"operation":"speak", "text":message}, headers=self.headers(item[0]))
+        turn, issued_at, voice, caption = item
+        # Every acknowledgement still requires a fresh authenticated turn for
+        # this binding. Only its fixed, non-personal word can bypass cloud TTS.
+        recent_acknowledgement = voice is not None and time.monotonic() - issued_at <= ACKNOWLEDGEMENT_REPLY_AGE
+        if recent_acknowledgement and voice in self.acknowledgements:
+            return self.acknowledgements[voice]
+        audio = await _request(self.session, data={"operation":"speak", "text":caption}, headers=self.headers(turn))
+        if recent_acknowledgement and isinstance(audio, bytes) and 0 < len(audio) <= MAX_ACKNOWLEDGEMENT_BYTES:
+            self.acknowledgements[voice] = audio
+        return audio

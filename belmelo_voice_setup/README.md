@@ -1,5 +1,9 @@
 # Belmelo Voice setup
 
+**0.3.6 — 11 December 2026.** In the regular Belle assistant, microphone audio can start reaching the paired transcription service while you are speaking. A recognised command still waits for your completed request and current household permissions. An older service continues using the existing audio format.
+
+For an optional local, everyday-controls assistant, an installer can create a separate Home Assistant voice assistant with an already installed Speech-to-Phrase engine for speech recognition, the room’s Belle conversation and spoken-reply engines, and local command handling off. On hardware with an **Assistant 2** slot, an installer can assign this profile to that slot with its own activation phrase. The Belmelo setup check verifies the primary slot. Keep the primary Belle profile for open-ended questions, shopping and routines.
+
 **0.3.5 — 2 December 2026.** Setup recognises the primary ESPHome assistant slot, retries delayed wake phrase downloads and reports connection problems in Home Assistant.
 
 **0.3.4 — 26 November 2026.** Prepare Belle now selects Hey Belle automatically on compatible room microphones once connected to their dedicated Belle assistant. The microphone confirms when the phrase is active. A deliberate phrase change takes precedence.

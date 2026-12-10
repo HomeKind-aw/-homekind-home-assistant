@@ -180,6 +180,18 @@ class SatelliteTests(unittest.IsolatedAsyncioTestCase):
         self.satellite.async_set_configuration.assert_not_awaited()
         self.assertFalse(await self.connection.connect(self.request()))
 
+    async def test_optional_local_profile_does_not_claim_primary_readiness(self):
+        local = types.SimpleNamespace(id="local",name="Local controls",prefer_local_intents=False,
+            stt_engine="stt.speech_to_phrase",conversation_engine="conversation.belle",tts_engine="tts.belle")
+        self.entries.append(types.SimpleNamespace(domain="select",platform="esphome",unique_id="mic-pipeline_2",
+            disabled_by=None,entity_id="select.secondary"))
+        with patch.object(sat.assist_pipeline, "async_get_pipelines", return_value=[self.pipeline,local]):
+            self.selected.state = self.pipeline.name
+            self.assertTrue(self.connection.pipeline_ready())
+            self.selected.state = local.name
+            self.assertFalse(self.connection.pipeline_ready())
+            self.hass.services.async_call.assert_not_awaited()
+
     async def test_secondary_esphome_slot_does_not_block_primary(self):
         self.entries.append(types.SimpleNamespace(domain='select', platform='esphome',
             unique_id='mic-pipeline_2', disabled_by=None, entity_id='select.secondary'))

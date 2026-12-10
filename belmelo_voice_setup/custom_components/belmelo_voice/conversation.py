@@ -26,7 +26,7 @@ class BelleConversation(BelleEntity, ConversationEntity):
         try:
             value = await self.client.converse(user_input.text, ident, user_input.device_id)
             if value.get("silent") is not True:
-                response.async_set_speech(value["text"])
+                response.async_set_speech(value.get("playback_text", value["text"]))
             continuing = value.get("continue_conversation") is True
         except VoiceConnectionError as err:
             response.async_set_error(intent.IntentResponseErrorCode.FAILED_TO_HANDLE, str(err))

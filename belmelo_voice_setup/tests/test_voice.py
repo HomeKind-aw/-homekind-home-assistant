@@ -136,6 +136,89 @@ class VoiceTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(client.VoiceConnectionError):
                 await client._request(self.session, data={'operation':'speak'})
 
+
+class AcknowledgementSession(Session):
+    voice = 'female'
+    caption = 'Okay. The lights are now off.'
+    audio = b'fictional-female-okay'
+    silent = False
+
+    def post(self, url, **kwargs):
+        self.calls.append((url, kwargs))
+        body = kwargs['json']
+        if body['operation'] == 'speak':
+            return Response(self.audio, audio=True)
+        value = {'text':self.caption, 'silent':self.silent}
+        if self.voice is not None:
+            value['acknowledgement_voice'] = self.voice
+        return Response(value)
+
+    def operations(self):
+        return [request['json']['operation'] for _, request in self.calls]
+
+
+class AcknowledgementTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.session = AcknowledgementSession()
+        self.data = {'endpoint_id':'first','token':'fictional-token','microphone':'kitchen-mic','name':'Kitchen'}
+        self.voice = client.BelleClient(self.session, self.data)
+
+    async def current_reply(self):
+        return (await self.voice.converse('Lights off', 'one', 'kitchen-mic'))['playback_text']
+
+    async def test_first_authorised_clip_warms_each_selected_voice(self):
+        first = await self.current_reply()
+        self.assertEqual(await self.voice.speak(first), b'fictional-female-okay')
+        self.session.caption = 'Okay. The lights are already off.'
+        self.assertEqual(await self.voice.speak(await self.current_reply()), b'fictional-female-okay')
+        self.session.voice = 'male'
+        self.session.audio = b'fictional-male-okay'
+        self.assertEqual(await self.voice.speak(await self.current_reply()), b'fictional-male-okay')
+        self.assertEqual(await self.voice.speak(await self.current_reply()), b'fictional-male-okay')
+        self.assertEqual(self.session.operations(), ['converse','speak','converse','converse','speak','converse'])
+
+    async def test_unchanged_caption_uses_distinct_home_assistant_audio_keys(self):
+        caption = self.session.caption
+        first = await self.current_reply()
+        self.assertEqual(await self.voice.speak(first), b'fictional-female-okay')
+        self.assertEqual(self.session.calls[-1][1]['json']['text'], caption)
+        self.session.voice = 'male'
+        self.session.audio = b'fictional-male-okay'
+        second = await self.current_reply()
+        self.assertEqual(first, caption+'\u2063')
+        self.assertEqual(second, caption+'\u2063\u2063')
+        self.assertNotEqual(hashlib.sha1(first.encode()).digest(), hashlib.sha1(second.encode()).digest())
+        self.assertEqual(await self.voice.speak(second), b'fictional-male-okay')
+        self.assertEqual(self.session.calls[-1][1]['json']['text'], caption)
+
+    async def test_legacy_unknown_or_silent_results_never_read_the_cache(self):
+        await self.voice.speak(await self.current_reply())
+        self.session.audio = b'ordinary-reply'
+        for voice, silent in [(None,False),('unknown',False),([],False),('female',True)]:
+            self.session.voice, self.session.silent = voice, silent
+            self.assertEqual(await self.voice.speak(await self.current_reply()), b'ordinary-reply')
+            self.assertEqual(self.session.operations()[-1], 'speak')
+
+    async def test_cache_requires_a_recent_current_reply_for_this_binding(self):
+        reply = await self.current_reply()
+        await self.voice.speak(reply)
+        other = client.BelleClient(self.session, {**self.data,'endpoint_id':'second','token':'different-token'})
+        with self.assertRaises(client.VoiceConnectionError):
+            await other.speak(reply)
+        await other.converse('Lights off', 'two', 'kitchen-mic')
+        await other.speak(reply)
+        self.assertEqual(self.session.operations()[-1], 'speak')
+        turn, issued_at, voice, caption = self.voice.replies[reply]
+        self.voice.replies[reply] = (turn, issued_at-client.ACKNOWLEDGEMENT_REPLY_AGE-1, voice, caption)
+        await self.voice.speak(reply)
+        self.assertEqual(self.session.operations()[-1], 'speak')
+
+    async def test_oversized_or_empty_acknowledgement_is_never_cached(self):
+        for audio in (b'', b'a' * (client.MAX_ACKNOWLEDGEMENT_BYTES+1)):
+            self.session.audio = audio
+            await self.voice.speak(await self.current_reply())
+            self.assertEqual(self.voice.acknowledgements, {})
+
 class InstallTests(unittest.TestCase):
     def test_preparation_only_adds_pilot_when_explicitly_chosen(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -147,7 +230,7 @@ class InstallTests(unittest.TestCase):
             installer.prepare(pilot=True,source=ROOT/'custom_components/belmelo_voice',models=ROOT/'wake_words',config=config,data=root/'data')
             self.assertEqual(len(list((config/'custom_wake_words').iterdir())),2)
             self.assertTrue((destination/'prepare_hey_belle').is_file())
-            self.assertEqual(json.loads((destination/'manifest.json').read_text())['version'],'0.3.5')
+            self.assertEqual(json.loads((destination/'manifest.json').read_text())['version'],'0.3.6')
     def test_preparation_failure_rolls_back_only_new_pilot_files(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp);config=root/'config';config.mkdir();target=config/'custom_wake_words';target.mkdir()
