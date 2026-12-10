@@ -10,7 +10,7 @@ external_components:
   - source:
       type: git
       url: https://github.com/HomeKind-aw/-homekind-home-assistant.git
-      ref: 41e03708a47d13fa8f633554b5f1fe1b34f9d49c
+      ref: c3ed44ce412db2df1931c9b22dabfb146d8c3a97
       path: firmware/components
     components: [belle_command_mic]
 
@@ -43,6 +43,8 @@ micro_wake_word:
                       then:
                         - script.execute: belle_take_turn
                       else:
+                        # No previous Belle audio belongs to a different wake or Stop.
+                        - lambda: id(belle_command_input).end_follow_up();
                         # Keep stock behaviour for the other models, including Stop.
                         - if:
                             condition:
@@ -74,6 +76,16 @@ voice_assistant:
   microphone: belle_command_input
   on_listening:
     - lambda: id(belle_command_input).listening();
+  on_stt_vad_end:
+    - lambda: id(belle_command_input).utterance_finished();
+  on_stt_end:
+    - lambda: id(belle_command_input).utterance_finished();
+  on_intent_end:
+    - lambda: id(belle_command_input).intent_finished();
+  on_tts_start:
+    - lambda: id(belle_command_input).response_started(x);
+  on_error:
+    - lambda: id(belle_command_input).end_follow_up();
   on_client_connected:
     - lambda: id(belle_command_input).enable_capture(!id(mute).state);
   on_client_disconnected:
@@ -182,6 +194,11 @@ esphome:
     - priority: -100
       then:
         - lambda: |-
+            id(belle_command_input).set_follow_up_guards(
+              []() { return id(va).is_running(); },
+              []() { return id(audio_stack).is_processor_enabled() && id(aec).is_initialized(); },
+              []() { return id(mww).is_running() && id(mww).get_vad_state(); }
+            );
             // On a fresh satellite install, default to Belle. Native preferences
             // retain the household's choices across updates, including all-off.
             auto has_saved_choice = [](const std::string &model_id) {
@@ -195,7 +212,7 @@ esphome:
               id(belmelo_hey_belle_pilot_v1).enable();
               id(okay_nabu).disable();
             }
-            ESP_LOGI("belmelo.wake", "Hey Belle 2026-12-07 is %s (continuous phrase capture 2026-12-09)",
+            ESP_LOGI("belmelo.wake", "Hey Belle 2026-12-07 is %s (acknowledgement overlap 2026-12-10)",
                      id(belmelo_hey_belle_pilot_v1).is_enabled() ? "enabled" : "disabled");
 
 select:
