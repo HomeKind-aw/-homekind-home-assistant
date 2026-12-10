@@ -17,6 +17,15 @@ class BelleCommandMic : public Component, public microphone::Microphone {
   bool arm();
   bool claim();
   void listening();
+  void set_follow_up_guards(bool (*running)(), bool (*echo_cancelled)(), bool (*speech)()) {
+    session_running_ = running;
+    echo_cancelled_ = echo_cancelled;
+    speech_detected_ = speech;
+  }
+  void utterance_finished();
+  void intent_finished();
+  void response_started(const std::string &text);
+  void end_follow_up();
   void cancel();
  private:
   microphone::Microphone *input_{nullptr};
@@ -26,6 +35,11 @@ class BelleCommandMic : public Component, public microphone::Microphone {
   bool buffered_turn_{false};
   bool live_fallback_{false};
   bool enabled_{false};
+  bool belle_session_{false};
+  bool intent_finished_{false};
+  bool (*session_running_)(){nullptr};
+  bool (*echo_cancelled_)(){nullptr};
+  bool (*speech_detected_)(){nullptr};
   uint8_t output_[2048];
 };
 
