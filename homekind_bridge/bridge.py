@@ -25,7 +25,7 @@ from control_transport import JsonConnections, HACommands, CommandWake, Transpor
 
 from sensor_journal import Journal, TTL
 
-VERSION = "0.26.5"
+VERSION = "0.26.6"
 MAX_PENDING = 250
 MAX_OUTBOX_AGE = 86400
 HISTORY_CLASSES = {
@@ -943,6 +943,20 @@ class HAStream:
         self.thread = None
         self.socket = None
         self.connected_at = None
+        self.last_voice_hint = {}
+
+    def voice_control_hint(self, event):
+        """A local hint only wakes the signed queue; it carries no service call."""
+        if not isinstance(event, dict) or event.get("event_type") != "belmelo_voice_control_ready":
+            return
+        data = event.get("data")
+        if not isinstance(data, dict) or set(data) != {"lane"} or data["lane"] not in ("device", "media"):
+            return
+        lane = data["lane"]
+        now = time.monotonic()
+        if self.c.command_wake and now - self.last_voice_hint.get(lane, -1) >= 0.4:
+            self.last_voice_hint[lane] = now
+            self.c.command_wake.signal(lane)
 
     def discover_buttons(self, websocket):
         for source, virtual in self.c.button_sources.items():
@@ -1093,6 +1107,7 @@ class HAStream:
             websocket.send(json.dumps({"id": 5, "type": "subscribe_events", "event_type": "homekind_button"}))
         for ident, event in ((6, "entity_registry_updated"), (7, "device_registry_updated")):
             websocket.send(json.dumps({"id": ident, "type": "subscribe_events", "event_type": event}))
+        websocket.send(json.dumps({"id": 8, "type": "subscribe_events", "event_type": "belmelo_voice_control_ready"}))
         live_registry_subscriptions = set()
         registries = {}
         self.next_id = 10
@@ -1115,6 +1130,9 @@ class HAStream:
                 if message.get("success") and isinstance(message.get("result"), list):
                     registries[message["id"]] = message["result"]
                     self.registry(registries)
+            elif message.get("id") == 8:
+                if message.get("type") == "event":
+                    self.voice_control_hint(message.get("event"))
             elif message.get("id") in (6, 7):
                 with self.c.lock:
                     if message.get("type") == "result" and message.get("success"):

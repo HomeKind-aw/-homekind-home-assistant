@@ -1,3 +1,7 @@
+## 0.26.6
+
+After Belle accepts a room light or TV power request, the Green can check its command queue immediately. The connector uses the same device permissions and confirmation checks as other controls.
+
 ## 0.26.5
 
 Belle can ask an eligible, selected Android TV to turn on or off through Home Assistant. The connector checks the TV’s supported actions and reports when Home Assistant confirms its power state.
