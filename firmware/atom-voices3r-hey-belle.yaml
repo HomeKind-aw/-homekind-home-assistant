@@ -74,6 +74,21 @@ micro_wake_word:
 
 voice_assistant:
   microphone: belle_command_input
+  # The Atom uses on-device wake detection. Reduce its own media immediately
+  # while Assist listens; the vendor on_end restores the media mixer gain.
+  on_start:
+    - mixer_speaker.apply_ducking:
+        id: media_mixing_input
+        decibel_reduction: 20
+        duration: 0s
+  # A streaming reply can start playing before the final TTS caption arrives.
+  # Mark it interruptible as soon as Assist supplies the playback URL.
+  on_intent_progress:
+    - if:
+        condition:
+          lambda: return !x.empty();
+        then:
+          - lambda: id(voice_assistant_phase) = ${voice_assist_replying_phase_id};
   on_listening:
     - lambda: id(belle_command_input).listening();
   on_stt_vad_end:
@@ -212,7 +227,7 @@ esphome:
               id(belmelo_hey_belle_pilot_v1).enable();
               id(okay_nabu).disable();
             }
-            ESP_LOGI("belmelo.wake", "Hey Belle 2026-12-07 is %s (acknowledgement overlap 2026-12-10)",
+            ESP_LOGI("belmelo.wake", "Hey Belle 2026-12-07 is %s (Voice Preview playback 2026-12-11)",
                      id(belmelo_hey_belle_pilot_v1).is_enabled() ? "enabled" : "disabled");
 
 select:
