@@ -1,0 +1,53 @@
+name: Check December voice preview
+on:
+  pull_request:
+    paths: ['belmelo_voice_support/**', 'firmware/**', '.github/workflows/voice-support.yml']
+  push:
+    branches: [main]
+    paths: ['belmelo_voice_support/**', 'firmware/**', '.github/workflows/voice-support.yml']
+permissions:
+  contents: read
+jobs:
+  replay:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build Voice Support and replay synthetic room requests
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg python3-aiohttp
+          /usr/bin/python3 belmelo_voice_support/tests/room_replay.py "$RUNNER_TEMP/clips" --generate
+          docker build -t belle-voice-support belmelo_voice_support
+          docker run -d --name belle -p 127.0.0.1:10900:10900 --entrypoint python3 belle-voice-support -m voice --no-ctc --no-mdns
+          trap 'docker logs belle; docker rm -f belle' EXIT
+          curl -fsS --retry 45 --retry-delay 1 --retry-all-errors --retry-max-time 75 http://127.0.0.1:10900/health
+          /usr/bin/python3 belmelo_voice_support/tests/room_replay.py "$RUNNER_TEMP/clips"
+          docker rm -f belle
+          docker run -d --name belle -p 127.0.0.1:10900:10900 --entrypoint python3 belle-voice-support -m voice --no-mdns
+          for attempt in $(seq 1 120); do
+            if docker logs belle 2>&1 | grep -F 'Second opinion and placement ready'; then break; fi
+            sleep 2
+          done
+          docker logs belle 2>&1 | grep -F 'Second opinion and placement ready'
+          /usr/bin/python3 belmelo_voice_support/tests/room_replay.py "$RUNNER_TEMP/clips"
+  satellite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Compile the VoiceS3R pilot
+        run: |
+          python3 -m venv "$RUNNER_TEMP/builder"
+          "$RUNNER_TEMP/builder/bin/pip" install esphome==2026.11.2
+          "$RUNNER_TEMP/builder/bin/esphome" config firmware/tests/atom-voices3r-preview.yaml > "$RUNNER_TEMP/merged.yaml"
+          "$RUNNER_TEMP/builder/bin/python" firmware/tests/check_preview_handler.py "$RUNNER_TEMP/merged.yaml"
+          "$RUNNER_TEMP/builder/bin/esphome" compile firmware/tests/atom-voices3r-preview.yaml

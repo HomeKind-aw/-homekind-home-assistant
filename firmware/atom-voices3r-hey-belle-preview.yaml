@@ -1,0 +1,135 @@
+# Replace the existing hey_belle package with this package for the December preview.
+packages:
+  belle_base: github://HomeKind-aw/-homekind-home-assistant/firmware/atom-voices3r-hey-belle.yaml@d252e2f186f6700449cf618451a5dd51d8e189c4
+
+esphome:
+  min_version: 2026.11.2
+
+# Same wake-audio backport as Voice Preview Edition. Keep the pilot usable with
+# the Device Builder already installed on the Green.
+esp32:
+  framework:
+    version: 5.5.6
+
+external_components:
+  - source: github://esphome/esphome@92723c905c72b39a60a56bfc3f110284f0a72e6c
+    components: [api, micro_wake_word, voice_assistant]
+
+voice_assistant:
+  wake_word_audio:
+    buffer_duration: 1500ms
+    timeout: 2s
+  on_client_connected:
+    - script.execute: belle_set_preview_sensitivity
+  on_client_disconnected:
+    - script.execute: belle_set_preview_sensitivity
+  on_start:
+    then:
+      - if:
+          condition:
+            lambda: return !id(va).is_wake_word_audio_active();
+          then:
+            - mixer_speaker.apply_ducking:
+                id: media_mixing_input
+                decibel_reduction: 20
+                duration: 0s
+  on_wake_word_detected:
+    - if:
+        condition:
+          lambda: return id(va).is_wake_word_audio_active();
+        then:
+          - mixer_speaker.apply_ducking:
+              id: media_mixing_input
+              decibel_reduction: 20
+              duration: 0s
+          - logger.log:
+              level: INFO
+              tag: belmelo.wake
+              format: "Home Assistant accepted the wake word"
+  on_wake_word_rejected:
+    - script.execute: set_idle_or_mute_phase
+    - logger.log:
+        level: INFO
+        tag: belmelo.wake
+        format: "Home Assistant rejected the wake word"
+
+select:
+  - id: !extend wake_word_sensitivity
+    on_value:
+      - script.execute: belle_set_preview_sensitivity
+
+script:
+  - id: belle_set_preview_sensitivity
+    then:
+      - lambda: |-
+          const auto setting = id(wake_word_sensitivity).current_option();
+          const bool verify = id(va).is_wake_word_audio_active();
+          // Keep the quietest setting conservative. At other settings the Green
+          // can screen more candidates, including a quiet voice over the TV.
+          uint8_t cutoff = verify ? 210 : 247;
+          if (setting == "Slightly sensitive") cutoff = 252;
+          else if (setting == "Very sensitive") cutoff = verify ? 200 : 239;
+          id(belmelo_hey_belle_pilot_v1).set_probability_cutoff(cutoff);
+
+micro_wake_word:
+  # The vendor handler is a list and the Belle handler has a list under then.
+  # Mappings at both levels replace both lists so each detection starts one run.
+  on_wake_word_detected:
+    then:
+      if:
+        condition:
+          switch.is_off: mute
+        then:
+          - if:
+              condition:
+                switch.is_on: timer_ringing
+              then:
+                - if:
+                    condition:
+                      lambda: return !id(va).is_wake_word_audio_active() || wake_word == "Stop";
+                    then:
+                      - switch.turn_off: timer_ringing
+              else:
+                - if:
+                    condition:
+                      lambda: return !id(va).is_wake_word_audio_active() && wake_word == "Hey Belle";
+                    then:
+                      - script.execute: belle_take_turn
+                    else:
+                      - if:
+                          condition:
+                            voice_assistant.is_running:
+                          then:
+                            # Keep a running command intact on duplicate detections.
+                            # The internal Stop model still interrupts a reply.
+                            - if:
+                                condition:
+                                  lambda: return !id(va).is_wake_word_audio_active() || wake_word == "Stop";
+                                then:
+                                  - voice_assistant.stop:
+                          else:
+                            - if:
+                                condition:
+                                  media_player.is_announcing: external_media_player
+                                then:
+                                  - if:
+                                      condition:
+                                        lambda: return !id(va).is_wake_word_audio_active() || wake_word == "Stop";
+                                      then:
+                                        - media_player.stop:
+                                            id: external_media_player
+                                            announcement: true
+                                else:
+                                  - if:
+                                      condition:
+                                        lambda: return !id(va).is_wake_word_audio_active() && id(wake_sound).state;
+                                      then:
+                                        - script.execute:
+                                            id: play_sound
+                                            priority: true
+                                            sound_file: "wake_word_sound"
+                                        - delay: 300ms
+                                  # Start immediately while the detection timestamp is current.
+                                  # ESPHome forwards pre-roll and the live command in one stream.
+                                  - voice_assistant.start:
+                                      wake_word: !lambda return wake_word;
