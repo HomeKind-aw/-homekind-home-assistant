@@ -16,7 +16,7 @@ In the device's existing ESPHome `packages:` block replace the `hey_belle:` line
   hey_belle: github://HomeKind-aw/-homekind-home-assistant/firmware/atom-voices3r-hey-belle-preview.yaml@main
 ```
 
-Install wirelessly on the intended Atom. Each paired compatible microphone negotiates support with the same Green. Existing wake-word and mute choices persist. An unrecognised active wake phrase on a satellite turns off verification for that satellite. The previous Belle capture path remains available when the Green has not requested wake audio.
+Install wirelessly on the intended Atom. Each paired compatible microphone negotiates support with the same Green. Existing wake-word and mute choices persist. At the default sensitivity the Atom passes quieter candidates to the Green when verification is available. It restores the earlier threshold when that connection closes. An unrecognised active wake phrase on a satellite turns off verification for that satellite. The previous Belle capture path remains available when the Green has not requested wake audio.
 
 ## Check in your room
 

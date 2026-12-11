@@ -19,6 +19,10 @@ voice_assistant:
   wake_word_audio:
     buffer_duration: 1500ms
     timeout: 2s
+  on_client_connected:
+    - script.execute: belle_set_preview_sensitivity
+  on_client_disconnected:
+    - script.execute: belle_set_preview_sensitivity
   on_start:
     then:
       - if:
@@ -48,6 +52,24 @@ voice_assistant:
         level: INFO
         tag: belmelo.wake
         format: "Home Assistant rejected the wake word"
+
+select:
+  - id: !extend wake_word_sensitivity
+    on_value:
+      - script.execute: belle_set_preview_sensitivity
+
+script:
+  - id: belle_set_preview_sensitivity
+    then:
+      - lambda: |-
+          const auto setting = id(wake_word_sensitivity).current_option();
+          const bool verify = id(va).is_wake_word_audio_active();
+          // Keep the quietest setting conservative. At other settings the Green
+          // can screen more candidates, including a quiet voice over the TV.
+          uint8_t cutoff = verify ? 210 : 247;
+          if (setting == "Slightly sensitive") cutoff = 252;
+          else if (setting == "Very sensitive") cutoff = verify ? 200 : 239;
+          id(belmelo_hey_belle_pilot_v1).set_probability_cutoff(cutoff);
 
 micro_wake_word:
   # The vendor handler is a list and the Belle handler has a list under then.
