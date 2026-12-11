@@ -24,6 +24,8 @@ Say “Hey Belle, turn off the living room lights” as one sentence. The microp
 
 Wake verification runs on the Green. The normal setting keeps recordings off. The inherited Voice Support debug page lets a household choose to retain wake audio locally for diagnosis. Command transcription still uses the selected Belmelo speech service.
 
+On its first start the app downloads Home Assistant's roughly 174 MB English neural speech model. Until the download finishes, the bundled verifier can already check Belle. A log entry saying **Second opinion and placement ready** shows the extra check is available. When two paired microphones hear the same request, the service coordinates which room answers.
+
 ## Return to the earlier setup
 
 Reinstall the previous `hey_belle:` package on the microphone. To restore the official service, stop the Belmelo Voice Support app, disable its start on boot, remove its Voice Support integration entry, then turn the Labs feature off and on to provision the official service. The existing Belmelo pairing, pipelines and device permissions are separate.

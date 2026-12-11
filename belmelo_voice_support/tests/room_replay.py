@@ -41,12 +41,12 @@ async def check(folder, url):
             word["id"] for word in info["wake_words"]
         }, info
 
-        async def run(wake, command):
+        async def run(wake, command, satellite="assist_satellite.replay"):
             prefix = (bytes(48000) + audio[wake])[-48000:] if wake else b""
             payload = prefix + command + bytes(32000 * 3)
             async with http.ws_connect(url + "/run") as ws:
                 await ws.send_json({
-                    "type": "run-start", "satellite_id": "assist_satellite.replay",
+                    "type": "run-start", "satellite_id": satellite,
                     "wake_word_phrase": "Hey Belle" if wake else None,
                     "wake_word_audio_ms": len(prefix) // BYTES_PER_MS, "silence_seconds": 0.7,
                 })
@@ -66,6 +66,7 @@ async def check(folder, url):
         for negative in ("tv", "similar"):
             events = await run(negative, audio["control"])
             assert [e["type"] for e in events] == ["wake-word-rejected"], events
+            assert events[0]["wake_word_output"].get("reason") != "answered_elsewhere", events
         paused = audio["list"] + bytes(420 * BYTES_PER_MS) + audio["rest"]
         for wake, command in [("wake", audio["control"]), ("wake", paused), (None, paused)]:
             events = await run(wake, command)
@@ -77,6 +78,15 @@ async def check(folder, url):
             spoken_end = (1500 if wake else 0) + len(command) / BYTES_PER_MS
             assert spoken_end <= events[-1]["timestamp"] <= spoken_end + 2200, events
             print(json.dumps(events), flush=True)
+
+        # A fresh utterance heard by both room microphones gets one answer.
+        await asyncio.sleep(1.1)
+        rooms = await asyncio.gather(
+            run("wake", audio["control"], "assist_satellite.living_room"),
+            run("wake", audio["control"], "assist_satellite.kitchen"),
+        )
+        assert sorted(room[0]["type"] for room in rooms) == ["wake-word-end", "wake-word-rejected"], rooms
+        assert any(room[0]["wake_word_output"].get("reason") == "answered_elsewhere" for room in rooms), rooms
 
 
 if __name__ == "__main__":

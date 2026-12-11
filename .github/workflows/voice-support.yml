@@ -29,6 +29,14 @@ jobs:
           trap 'docker logs belle; docker rm -f belle' EXIT
           curl -fsS --retry 45 --retry-delay 1 --retry-all-errors --retry-max-time 75 http://127.0.0.1:10900/health
           /usr/bin/python3 belmelo_voice_support/tests/room_replay.py "$RUNNER_TEMP/clips"
+          docker rm -f belle
+          docker run -d --name belle -p 127.0.0.1:10900:10900 --entrypoint python3 belle-voice-support -m voice --no-mdns
+          for attempt in $(seq 1 120); do
+            if docker logs belle 2>&1 | grep -F 'Second opinion and placement ready'; then break; fi
+            sleep 2
+          done
+          docker logs belle 2>&1 | grep -F 'Second opinion and placement ready'
+          /usr/bin/python3 belmelo_voice_support/tests/room_replay.py "$RUNNER_TEMP/clips"
   satellite:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
