@@ -1,0 +1,17 @@
+hey_belle:
+  model: en_US-rhasspy
+  description: Hey Belle (Belmelo)
+  # A narrower rival margin rejects the synthetic 'hey Bill' that passed
+  # the stock Nabu cutoff. Leave the prefix and final-word cutoffs alone.
+  thresholds:
+    theta_competitor: 0.04
+  phrases:
+    - hey belle
+  confusables:
+    - hey bill
+    - hey ben
+    - hey bear
+    - a bell
+    - they fell
+    - hey there
+    - hey baby
