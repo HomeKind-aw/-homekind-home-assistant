@@ -50,3 +50,42 @@ jobs:
           curl -fsS --retry 45 --retry-delay 1 --retry-all-errors --retry-max-time 85 http://127.0.0.1:10900/health
           docker exec belle python3 -c "import socket; socket.create_connection(('127.0.0.1',8099), timeout=3).close()"
           /usr/bin/python3 belmelo_voice_support/tests/room_replay.py "$RUNNER_TEMP/clips"
+
+  package:
+    name: Assemble tested voice app
+    needs: voice
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+      - name: Package both platforms and publish only from main
+        env:
+          IMAGE: ghcr.io/homekind-aw/belmelo-voice-setup
+          PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version=$(cat belmelo_voice_setup/IMAGE_VERSION)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          output=(--output "type=oci,dest=$RUNNER_TEMP/voice.tar")
+          if [[ "$PUBLISH" == true ]]; then
+            echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+            if docker buildx imagetools inspect "$IMAGE:$version" >/dev/null 2>&1; then
+              echo "Version already published"
+              exit 0
+            fi
+            output=(--push)
+          fi
+          docker buildx build --platform linux/arm64,linux/amd64 --pull \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "io.hass.version=$version" --label "io.hass.type=app" \
+            --label "io.hass.name=Belmelo Voice setup" \
+            --tag "$IMAGE:$version" "${output[@]}" ./belmelo_voice_setup
+          if [[ "$PUBLISH" == true ]]; then
+            docker buildx imagetools inspect "$IMAGE:$version"
+          fi
