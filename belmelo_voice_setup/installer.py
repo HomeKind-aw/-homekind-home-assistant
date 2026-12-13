@@ -139,16 +139,28 @@ def prepare(*, pilot=False, source=Path('/opt/belmelo/custom_components/belmelo_
         raise
 
 class Handler(BaseHTTPRequestHandler):
+    def setup(self):
+        self.request.settimeout(10)
+        super().setup()
+
+    def handle(self):
+        if self.client_address[0] == '172.30.32.2':
+            super().handle()
+
     def page(self, message='', status=200):
+        installed = Path('/homeassistant/custom_components/belmelo_voice/manifest.json').is_file()
         body = ('<!doctype html><html lang="en-AU"><meta name="viewport" content="width=device-width,initial-scale=1">'
             '<title>Belmelo Voice setup</title><style>body{font:18px system-ui;line-height:1.55;background:#faf8f4;color:#333;margin:0;padding:24px}main{max-width:620px;margin:auto}button{padding:14px 22px;border:0;border-radius:16px;background:#665180;color:white;font:inherit}li{margin:12px 0}.status{padding:16px;background:#ece7f2;border-radius:16px}</style><main>'
-            '<h1>Prepare Belle</h1><p>Set up Hey Belle for your room microphones.</p>'
+            '<h1>Belmelo Voice setup</h1>'
             + ('<p class="status" role="status">' + html.escape(message) + '</p>' if message else '')
+            + ('<p>Belle is already installed. For local wake checks, keep this app running with Start on boot enabled. Check Voice Support in Devices &amp; services.</p><details><summary>Reinstall the integration</summary>'
+               if installed else '<p>Set up Hey Belle for your room microphones.</p>')
             + '<form method="post"><input type="hidden" name="nonce" value="' + NONCE + '"><input type="hidden" name="operation" value="prepare">'
             + ('<input type="hidden" name="pilot" value="yes">' if (MODEL_SOURCE/'release.json').is_file() else '')
             + '<button>Prepare Belle</button></form>'
             '<ol><li>Restart Home Assistant once from Settings → System after preparation.</li><li><a href="https://app.belmelo.com/household?room-microphones=1" target="_blank" rel="noopener">Return to room microphones in Belmelo</a>. Your saved connection picks up from there.</li></ol>'
             '<details><summary>What happens next?</summary><p>After the restart, compatible microphones connected to Belle will select Hey Belle automatically for their first setup. Pairing and sharing choices stay in place. You can change the phrase later in Belmelo.</p></details>'
+            + ('</details>' if installed else '')
             + '</main></html>').encode()
         self.send_response(status)
         self.send_header('Content-Type', 'text/html; charset=utf-8')

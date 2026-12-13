@@ -1,5 +1,21 @@
 # Belmelo Voice setup
 
+**0.4.0 — 13 December 2026.** Already paired? Update this app, enable **Start on boot** and start it. The existing 0.3.6 integration can stay paired. Check the app log for **Verifying** with `hey_belle`. This checks the local service only.
+
+For Home Assistant Core 2026.12 or later, enable **Next generation voice** in Labs. Only one Voice Support service can be connected for the household. If you already use the official service, switching affects all rooms. Once the Belle service is ready, remove only the old **Voice Support** integration entry if you choose to switch. Home Assistant backs up and uninstalls its managed service when you remove that entry. Restart **Belmelo Voice setup** for discovery. For manual setup, add Voice Support, clear the managed app option and use the hostname from this app’s Info tab with port 10900.
+
+For each M5Stack Atom VoiceS3R, replace just the `hey_belle:` line under `packages:` in ESPHome and install wirelessly once if the preview package is not already installed.
+
+```yaml
+  hey_belle: github://HomeKind-aw/-homekind-home-assistant/firmware/atom-voices3r-hey-belle-preview.yaml@main
+```
+
+Say “Hey Belle, turn off the living room lights” in one breath. Check the microphone log for **Home Assistant accepted the wake word**, the actual light and the spoken reply. Wake checks run locally with recordings off. The first start downloads an extra English model of about 174 MB. Transcription uses the selected household service.
+
+To revert, restore the previous microphone package, stop this app and disable Start on boot. Remove its Voice Support integration and toggle Labs off and on to restore the official service. Pairing is separate.
+
+## Integration history
+
 **0.3.6 — 11 December 2026.** In the regular Belle assistant, microphone audio can start reaching the paired transcription service while you are speaking. A recognised command still waits for your completed request and current household permissions. An older service continues using the existing audio format.
 
 For an optional local, everyday-controls assistant, an installer can create a separate Home Assistant voice assistant with an already installed Speech-to-Phrase engine for speech recognition, the room’s Belle conversation and spoken-reply engines, and local command handling off. On hardware with an **Assistant 2** slot, an installer can assign this profile to that slot with its own activation phrase. The Belmelo setup check verifies the primary slot. Keep the primary Belle profile for open-ended questions, shopping and routines.

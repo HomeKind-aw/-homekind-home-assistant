@@ -1,13 +1,20 @@
 name: Belmelo Voice setup
-version: 0.3.6
+version: 0.4.0
 slug: belmelo_voice_setup
-description: Prepare Belle once, then connect and check your room microphone in Belmelo.
+description: Set up Belle and verify Hey Belle locally with Home Assistant’s next generation voice.
 url: https://github.com/HomeKind-aw/-homekind-home-assistant/tree/main/belmelo_voice_setup
 arch:
   - aarch64
   - amd64
 startup: application
-boot: manual
+boot: auto
+discovery: [voice_support]
+ports:
+  10900/tcp: null
+tmpfs: true
+backup_exclude:
+  - wake_debug/recordings
+  - wake_debug/recordings/*
 init: false
 ingress: true
 ingress_port: 8099

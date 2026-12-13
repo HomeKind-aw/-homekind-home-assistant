@@ -1,0 +1,3 @@
+#!/command/with-contenv bashio
+cd /usr/src/voice || exit 1
+exec python3 -m belle --no-mdns
