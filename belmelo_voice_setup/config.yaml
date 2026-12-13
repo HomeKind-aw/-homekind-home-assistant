@@ -1,5 +1,6 @@
 name: Belmelo Voice setup
-version: 0.4.0
+version: 0.4.1
+image: ghcr.io/homekind-aw/belmelo-voice-setup
 slug: belmelo_voice_setup
 description: Set up Belle and verify Hey Belle locally with Home Assistant’s next generation voice.
 url: https://github.com/HomeKind-aw/-homekind-home-assistant/tree/main/belmelo_voice_setup
