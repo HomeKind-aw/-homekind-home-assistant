@@ -1,6 +1,7 @@
 """Bounded, no-retry transport for the approved shared microphone binding."""
 from __future__ import annotations
 import asyncio
+import base64
 from collections import OrderedDict
 import io
 import time
@@ -42,7 +43,7 @@ async def _request(session, *, data=None, headers=None, audio=None):
         async with session.post(API_URL, json=data if audio is None else None,
             data=audio, headers=headers, timeout=ClientTimeout(total=50 if headers and headers.get("Content-Type") == PCM_STREAM_TYPE else 35),
             allow_redirects=False) as response:
-            maximum = MAX_REPLY if response.headers.get("Content-Type", "").startswith("audio/") else 65536
+            maximum = MAX_REPLY if response.headers.get("Content-Type", "").startswith("audio/") else (660000 if headers and headers.get("X-Belmelo-Reply") else 65536)
             chunks, size = [], 0
             async for chunk in response.content.iter_chunked(16384):
                 size += len(chunk)
@@ -79,6 +80,7 @@ class BelleClient:
         self.history = OrderedDict()
         self.replies = OrderedDict()
         self.acknowledgements = {}
+        self.inline = None
 
     def headers(self, turn, *, audio=False):
         return {"Authorization":"Bearer " + self.token,
@@ -151,6 +153,7 @@ class BelleClient:
         if self.lock.locked():
             raise VoiceConnectionError("A voice request is already in progress.")
         async with self.lock:
+            self.inline = None
             pending = self.pending.pop(asyncio.current_task(), None)
             recognised_here = pending is not None and pending[1] == text and time.monotonic() - pending[2] < 45
             turn = pending[0] if recognised_here else str(uuid.uuid4())
@@ -160,7 +163,7 @@ class BelleClient:
                 body["previous_turn_id"] = previous[0]
             value = None
             if (self.local_power_supported and recognised_here and device_id == self.microphone
-                    and "previous_turn_id" not in body):
+                    and not (previous and time.monotonic() - previous[1] < 20)):
                 intent = local_power_intent(text)
                 if intent is not None:
                     result = await _request(self.session, data={"operation":"local_power", "text":text, **intent},
@@ -175,7 +178,27 @@ class BelleClient:
                         if self.wake_connector:
                             self.wake_connector(lane)
             if value is None:
-                value = await _request(self.session, data=body, headers=self.headers(turn))
+                headers = self.headers(turn)
+                if recognised_here and device_id == self.microphone:
+                    headers["X-Belmelo-Reply"] = "pcm24-v1"
+                value = await _request(self.session, data=body, headers=headers)
+                encoded = value.pop("pcm24", None) if isinstance(value, dict) else None
+                if encoded is not None:
+                    if (not headers.get("X-Belmelo-Reply") or value.get("turn_id") != turn
+                            or value.get("silent") or not isinstance(encoded, str)):
+                        raise VoiceConnectionError("Belle could not match this spoken reply.")
+                    try:
+                        pcm = base64.b64decode(encoded, validate=True)
+                    except ValueError:
+                        pcm = b""
+                    if not pcm or len(pcm) > 480000 or len(pcm) % 2:
+                        raise VoiceConnectionError("Belle could not play this spoken reply.")
+                    buffer = io.BytesIO()
+                    with wave.open(buffer, "wb") as out:
+                        out.setparams((1, 2, 24000, 0, "NONE", "NONE"))
+                        out.writeframes(pcm)
+                    self.inline = (turn, buffer.getvalue())
+                    asyncio.get_running_loop().call_later(20, self.expire_inline, turn)
             if not isinstance(value.get("text"), str) or not value["text"]:
                 raise VoiceConnectionError("Belle returned an empty reply.")
             issued_at = time.monotonic()
@@ -185,18 +208,29 @@ class BelleClient:
             caption = value["text"]
             playback_text = caption + ACKNOWLEDGEMENT_CACHE_SUFFIX.get(voice, "")
             self.history[conversation_id] = (turn, issued_at)
-            self.replies[playback_text] = (turn, issued_at, voice, caption)
+            direct = self.inline is not None and self.inline[0] == turn
+            self.replies[playback_text] = (turn, issued_at, voice, caption, direct)
             while len(self.history) > 16:
                 self.history.popitem(last=False)
             while len(self.replies) > 16:
                 self.replies.popitem(last=False)
             return {**value, "playback_text":playback_text}
 
+    def expire_inline(self, turn):
+        if self.inline and self.inline[0] == turn:
+            self.inline = None
+
     async def speak(self, message):
         item = self.replies.get(message)
         if item is None or time.monotonic() - item[1] > 280:
             raise VoiceConnectionError("Choose a current Belle reply.")
-        turn, issued_at, voice, caption = item
+        turn, issued_at, voice, caption, direct = item
+        if direct:
+            if not self.inline or self.inline[0] != turn or time.monotonic() - issued_at > 20:
+                raise VoiceConnectionError("Choose a current Belle reply.")
+            _, audio = self.inline
+            self.inline = None
+            return audio
         # Every acknowledgement still requires a fresh authenticated turn for
         # this binding. Only its fixed, non-personal word can bypass cloud TTS.
         recent_acknowledgement = voice is not None and time.monotonic() - issued_at <= ACKNOWLEDGEMENT_REPLY_AGE

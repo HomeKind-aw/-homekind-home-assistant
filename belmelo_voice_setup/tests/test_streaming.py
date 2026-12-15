@@ -113,6 +113,11 @@ class LocalGatewayTest(unittest.IsolatedAsyncioTestCase):
         await self.voice.converse(words, 'first', 'mic')
         self.assertEqual(self.operations[-1]['operation'],'converse')
         self.assertEqual(wake,['device'])
+        turn, stamp = self.voice.history["first"]
+        self.voice.history["first"] = (turn, stamp - 21)
+        words = await self.voice.transcribe(chunks(b"c"*320))
+        await self.voice.converse(words, "first", "mic")
+        self.assertEqual(self.operations[-1]["operation"], "local_power")
 
     async def test_power_decline_reuses_turn_but_a_transport_failure_never_replays(self):
         await self.voice.sync({})

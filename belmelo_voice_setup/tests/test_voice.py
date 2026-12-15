@@ -208,8 +208,8 @@ class AcknowledgementTests(unittest.IsolatedAsyncioTestCase):
         await other.converse('Lights off', 'two', 'kitchen-mic')
         await other.speak(reply)
         self.assertEqual(self.session.operations()[-1], 'speak')
-        turn, issued_at, voice, caption = self.voice.replies[reply]
-        self.voice.replies[reply] = (turn, issued_at-client.ACKNOWLEDGEMENT_REPLY_AGE-1, voice, caption)
+        turn, issued_at, voice, caption, direct = self.voice.replies[reply]
+        self.voice.replies[reply] = (turn, issued_at-client.ACKNOWLEDGEMENT_REPLY_AGE-1, voice, caption, direct)
         await self.voice.speak(reply)
         self.assertEqual(self.session.operations()[-1], 'speak')
 
@@ -230,7 +230,7 @@ class InstallTests(unittest.TestCase):
             installer.prepare(pilot=True,source=ROOT/'custom_components/belmelo_voice',models=ROOT/'wake_words',config=config,data=root/'data')
             self.assertEqual(len(list((config/'custom_wake_words').iterdir())),2)
             self.assertTrue((destination/'prepare_hey_belle').is_file())
-            self.assertEqual(json.loads((destination/'manifest.json').read_text())['version'],'0.3.6')
+            self.assertEqual(json.loads((destination/'manifest.json').read_text())['version'],'0.5.0')
     def test_preparation_failure_rolls_back_only_new_pilot_files(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp);config=root/'config';config.mkdir();target=config/'custom_wake_words';target.mkdir()
@@ -321,3 +321,33 @@ class InstallTests(unittest.TestCase):
             self.assertEqual(list(outside.iterdir()),[])
 
 if __name__ == '__main__': unittest.main()
+
+class DirectAudioTests(unittest.IsolatedAsyncioTestCase):
+    async def exercise(self, pcm="AQACAA==", mismatch=False, paired=True):
+        voice = client.BelleClient(Session(),dict(endpoint_id="ep", token="test", microphone="mic", name="Room"))
+        async def stream():
+            yield b"x"*320
+        async def send(session, *, headers, **kwargs):
+            if "audio" in kwargs:
+                return {"text":"Why is the sky blue?"}
+            self.assertEqual(bool(headers.get("X-Belmelo-Reply")), paired)
+            return dict(turn_id="wrong" if mismatch else headers["X-Belmelo-Turn"],text="Light scatters.",pcm24=pcm)
+        with patch.object(client, "_request", send):
+            text = await voice.transcribe(stream())
+            reply = await voice.converse(text, "conversation", "mic" if paired else None)
+            self.assertNotIn("pcm24", reply)
+        return voice, reply["playback_text"]
+
+    async def test_direct_audio_is_scoped_and_single_use(self):
+        voice, key = await self.exercise()
+        with wave.open(io.BytesIO(await voice.speak(key))) as wav:
+            self.assertEqual(wav.getframerate(), 24000)
+            self.assertEqual(wav.readframes(2), b"\1\0\2\0")
+        with self.assertRaises(client.VoiceConnectionError):
+            await voice.speak(key)
+        self.assertFalse(voice.session.calls)
+
+    async def test_reject_invalid_or_unbound_audio(self):
+        for case in [dict(mismatch=True), dict(paired=False), dict(pcm="!"), dict(pcm="AA=="), dict(pcm="")]:
+            with self.assertRaises(client.VoiceConnectionError):
+                await self.exercise(**case)

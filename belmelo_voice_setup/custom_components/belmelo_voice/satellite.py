@@ -10,6 +10,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_time_interval
 from .const import DOMAIN
 
+# Signed setup protocol version, independent of the integration release.
 VERSION = '0.3.0'
 HEY_BELLE = 'belmelo_hey_belle_pilot_v1'
 WAKE_SETUP_FINISHED = 'wake_setup_finished'
