@@ -16,6 +16,7 @@ class BelleTTS(BelleEntity, tts.TextToSpeechEntity):
 
     async def async_get_tts_audio(self, message, language, options=None):
         try:
-            return ("mp3", await self.client.speak(message))
+            audio = await self.client.speak(message)
+            return ("wav" if audio.startswith(b"RIFF") else "mp3", audio)
         except VoiceConnectionError:
             return (None, None)

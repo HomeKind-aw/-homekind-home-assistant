@@ -10,7 +10,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_time_interval
 from .const import DOMAIN
 
-VERSION = '0.3.0'
+VERSION = '0.5.0'
 HEY_BELLE = 'belmelo_hey_belle_pilot_v1'
 WAKE_SETUP_FINISHED = 'wake_setup_finished'
 PREPARE_MARKER = Path(__file__).with_name('prepare_hey_belle')
