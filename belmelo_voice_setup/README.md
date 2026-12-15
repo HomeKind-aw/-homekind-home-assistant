@@ -1,6 +1,6 @@
 # Belmelo Voice setup
 
-**0.4.0 — 13 December 2026.** Already paired? Update this app, enable **Start on boot** and start it. The existing 0.3.6 integration can stay paired. Check the app log for **Verifying** with `hey_belle`. This checks the local service only.
+**0.5.0 — 15 December 2026.** Update the existing app, enable **Start on boot** and start it. Select **Open Web UI → Prepare Belle** and restart Home Assistant once. Your microphone pairing stays in place. No separate preview app is required. Enrolled households can try short spoken answers from OpenAI. Wake verification stays local. Check the app log for **Verifying** with `hey_belle`.
 
 For Home Assistant Core 2026.12 or later, enable **Next generation voice** in Labs. Only one Voice Support service can be connected for the household. If you already use the official service, switching affects all rooms. Once the Belle service is ready, remove only the old **Voice Support** integration entry if you choose to switch. Home Assistant backs up and uninstalls its managed service when you remove that entry. Restart **Belmelo Voice setup** for discovery. For manual setup, add Voice Support, clear the managed app option and use the hostname from this app’s Info tab with port 10900.
 
