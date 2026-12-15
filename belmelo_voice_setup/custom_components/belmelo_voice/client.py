@@ -198,6 +198,7 @@ class BelleClient:
                         out.setparams((1, 2, 24000, 0, "NONE", "NONE"))
                         out.writeframes(pcm)
                     self.inline = (turn, buffer.getvalue())
+                    asyncio.get_running_loop().call_later(20, self.expire_inline, turn)
             if not isinstance(value.get("text"), str) or not value["text"]:
                 raise VoiceConnectionError("Belle returned an empty reply.")
             issued_at = time.monotonic()
@@ -214,6 +215,10 @@ class BelleClient:
             while len(self.replies) > 16:
                 self.replies.popitem(last=False)
             return {**value, "playback_text":playback_text}
+
+    def expire_inline(self, turn):
+        if self.inline and self.inline[0] == turn:
+            self.inline = None
 
     async def speak(self, message):
         item = self.replies.get(message)
