@@ -1,3 +1,4 @@
+from service_fixture import paired
 import importlib.util
 from pathlib import Path
 import tempfile
@@ -22,8 +23,9 @@ class MediaTests(unittest.TestCase):
     def connector(self, request):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        c = bridge.Connector({'entity_ids': ['media_player.sonos'], 'media_control_entity_ids': ['media_player.sonos']}, directory.name, request=request)
+        c = paired(bridge.Connector, {'entity_ids': ['media_player.sonos'], 'media_control_entity_ids': ['media_player.sonos']}, directory.name, request=request)
         c.ha_token = 'local'; c.credentials.update(bridge_id='test', token='cloud')
+        c._ensure_window()
         c.current['media_player.sonos'] = self.state(); c.stream_connected = True
         return c
 
@@ -156,11 +158,11 @@ class MediaTests(unittest.TestCase):
 
     def test_existing_installations_keep_media_controls_off(self):
         with tempfile.TemporaryDirectory() as directory:
-            c = bridge.Connector({'entity_ids': ['media_player.sonos']}, directory)
+            c = paired(bridge.Connector, {'entity_ids': ['media_player.sonos']}, directory)
             self.assertEqual(media.MediaControls(c).selected, set())
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaises(bridge.BridgeError):
-                bridge.Connector({'entity_ids': ['sensor.temp'], 'media_control_entity_ids': ['media_player.sonos']}, directory)
+                paired(bridge.Connector, {'entity_ids': ['sensor.temp'], 'media_control_entity_ids': ['media_player.sonos']}, directory)
 
 if __name__ == '__main__':
     unittest.main()

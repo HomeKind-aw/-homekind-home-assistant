@@ -76,6 +76,7 @@ class NetworkSetup:
             return bool(self.manager.paired() and now.get("managed_settings") and now.get("management_id") == options.get("management_id"))
 
     def call(self, client, options, op, **payload):
+        client._ensure_window()
         return self.manager.request(CLOUD_URL + "/network-setup", client.credentials["token"], {
             "bridge_id": client.credentials["bridge_id"], "operation": op,
             "payload": {"protocol": 1, "management_id": options.get("management_id", ""), **payload}
@@ -96,6 +97,7 @@ class NetworkSetup:
         # Called only while a person has an active existing-device search.
         # There is no additional household-wide idle polling worker.
         result = self.call(client, options, "poll", version=VERSION, available=True)
+        client._check_window()
         directive = result.get("directive") if isinstance(result, dict) else None
         if not isinstance(directive, dict):
             if self.saved.get("management_id") == options.get("management_id") and not self.saved.get("acknowledged"):
@@ -136,8 +138,10 @@ class NetworkSetup:
                         return
                     if not self.current(options) or self.clock() >= deadline:
                         return
+                    client._check_window()
                     self.saved["stage"] = "dispatched"
                     self.save()  # Persist before the single HA configuration write.
+                    client._check_window()
                     try:
                         self.saved["status"] = home.confirm(flow)
                     except Exception:

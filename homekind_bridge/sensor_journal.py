@@ -90,7 +90,7 @@ class Journal:
                             (at, *key))
             return True
 
-    def prepare(self, live=None):
+    def prepare(self, live=None, since=""):
         with self.lock, self.db:
             self.expire()
             info = dict(protocol=1, dropped=self.get('dropped', 0), rows=[])
@@ -98,8 +98,18 @@ class Journal:
             # Refresh authorisation before sharing any retained readings.
             if self.confirmed is None or not 0 <= self.c.clock() - self.confirmed < 30:
                 return info, ids
+            # saved is the observation time in epoch seconds, independent of ISO offset.
+            floor = dt.datetime.fromisoformat(since.replace('Z', '+00:00')).timestamp() if since else float('-inf')
+            done = self.get('done')
+            # Wait for the recorder to finish gathering eligible rows. Unsendable
+            # request rows must not hold completion open until the journal expires.
+            if done and since:
+                excluded = self.db.execute('DELETE FROM changes WHERE request=? AND saved<?',
+                                           (self.get('request'), floor)).rowcount
+                if excluded:
+                    self.set('interrupted', True)
             for seq, entity, device, at, state, request in self.db.execute(
-                    'SELECT seq,entity,device,at,state,request FROM changes ORDER BY seq LIMIT ?', (BATCH,)):
+                    'SELECT seq,entity,device,at,state,request FROM changes WHERE saved >= ? ORDER BY seq LIMIT ?', (floor, BATCH)):
                 ids.append(seq)
                 # A quick open/close can end at the cloud's previous state.
                 # Send both edges even if the latest live state looks unchanged.
@@ -111,7 +121,6 @@ class Journal:
                 if request:
                     row['request_id'] = request
                 info['rows'].append(row)
-            done = self.get('done')
             if done and not self.db.execute('SELECT 1 FROM changes WHERE request=? LIMIT 1', (self.get('request'),)).fetchone():
                 status = 'partial' if self.get('interrupted') else done
                 info['completed'] = {'id': self.get('request'), 'status': status}

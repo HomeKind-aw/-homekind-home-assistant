@@ -1,3 +1,4 @@
+from service_fixture import paired
 import copy
 import json
 from pathlib import Path
@@ -115,7 +116,7 @@ class CapabilityTests(unittest.TestCase):
             raise AssertionError(url)
         with tempfile.TemporaryDirectory() as directory:
             bridge.atomic_json(Path(directory) / 'credentials.json', {'bridge_id': 'synthetic-bridge', 'token': 'a' * 64})
-            c = bridge.Connector({'entity_ids': [entity], 'read_only': False}, directory, request=request, clock=lambda: NOW, sleeper=lambda _: None)
+            c = paired(bridge.Connector, {'entity_ids': [entity], 'read_only': False}, directory, request=request, clock=lambda: NOW, sleeper=lambda _: None)
             c.tracked = [{'entity_id': entity, 'control_enabled': True}]
             c.execute({'id': 'synthetic-command', 'lease_id': 'synthetic-lease', 'entity_id': entity})
         return calls
@@ -150,7 +151,7 @@ class CapabilityTests(unittest.TestCase):
             def request(url, token, data=None, **kwargs):
                 calls.append(url)
                 return {'unit_system': {'temperature': '°F'}}
-            c = bridge.Connector({'entity_ids': ['climate.home']}, directory, request=request, clock=lambda: NOW)
+            c = paired(bridge.Connector, {'entity_ids': ['climate.home']}, directory, request=request, clock=lambda: NOW)
             s = c.enrich(state('climate.home', 'heat', supported_features=1, hvac_modes=['off', 'heat'], min_temp=50, max_temp=90, target_temp_step=1))
             self.assertEqual(caps.capabilities(s)['temperature_unit'], '°F')
             self.assertEqual(len(calls), 1)

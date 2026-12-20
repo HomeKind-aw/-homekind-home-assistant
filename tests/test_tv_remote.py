@@ -1,4 +1,5 @@
 """Exercise the normal media claim path using a simulated Home Assistant TV."""
+from service_fixture import paired
 import json
 from pathlib import Path
 import re
@@ -22,7 +23,7 @@ class TVRemoteTest(unittest.TestCase):
         self.key = "up"
         self.allowed = True
         self.fail_send = False
-        self.c = Connector({"entity_ids": [self.player], "media_control_entity_ids": [self.player]},
+        self.c = paired(Connector, {"entity_ids": [self.player], "media_control_entity_ids": [self.player]},
                            directory.name, request=self.request)
         self.c.ha_token = "local-test"
         self.c.credentials.update(bridge_id="test", token="cloud-test")

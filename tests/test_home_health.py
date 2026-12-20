@@ -1,3 +1,4 @@
+from service_fixture import paired
 import datetime as dt
 import json
 import os
@@ -102,7 +103,7 @@ class NativeHealthTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             m=self.manager(d);p=m.preview(report());m.commit({'preview_id':p['preview_id'],'publish_to_ha':True});entity,value=self.published[0]
             stamp=dt.datetime.fromtimestamp(NOW,dt.timezone.utc).isoformat();s={'entity_id':entity,**value,'last_updated':stamp,'last_changed':stamp}
-            c=bridge.Connector({'entity_ids':[entity]},Path(d)/'connector',clock=lambda:NOW);c.tracked=[{'entity_id':entity,'kind':'health','collect_health':False}]
+            c=paired(bridge.Connector, {'entity_ids':[entity]},Path(d)/'connector',clock=lambda:NOW);c.tracked=[{'entity_id':entity,'kind':'health','collect_health':False}]
             c.accept_state(s);self.assertEqual(c.pending,{});c.tracked[0]['collect_health']=True;c.accept_state(s)
             r=c.pending[entity];self.assertEqual(r['source_date'],'2026-10-17');self.assertEqual(r['import_method'],'file');self.assertEqual(r['source'],'garmin_export');self.assertNotIn('UNRELATED_SECRET',str(r))
             s['attributes']['homekind_health_date']='2026-99-99';self.assertEqual(bridge.observation(s)['state'],'unavailable')

@@ -123,6 +123,7 @@ class SystemHealth(threading.Thread):
 
     def once(self):
         report = self.snapshot()
+        self.c._ensure_window()
         self.c.request(HEALTH_URL, self.c.credentials['token'],
                        {'source': 'connector', 'bridge_id': self.c.credentials['bridge_id'], 'report': report}, timeout=8)
         return any(c['updating'] for c in report['components'])

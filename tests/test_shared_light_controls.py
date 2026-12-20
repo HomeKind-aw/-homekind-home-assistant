@@ -118,7 +118,7 @@ class SharedLightControls(unittest.TestCase):
                     self.dispatch('light', 'turn_on', data)
                     raise TimeoutError('Synthetic uncertain response')
                 raise AssertionError(url)
-            bridge = SimpleNamespace(directory=Path(directory), credentials={"bridge_id": "synthetic", "token": "a" * 64}, read_only=False, stopping=lambda: False, allowlist=set(self.states), tracked=[{"entity_id": e, "control_enabled": True} for e in self.states], clock=lambda: self.now, sleep=self.sleep, ha_url='http://synthetic/core/api', ha_token='synthetic', request=request)
+            bridge = SimpleNamespace(_ensure_window=lambda:None, _check_window=lambda:None, directory=Path(directory), credentials={"bridge_id": "synthetic", "token": "a" * 64}, read_only=False, stopping=lambda: False, allowlist=set(self.states), tracked=[{"entity_id": e, "control_enabled": True} for e in self.states], clock=lambda: self.now, sleep=self.sleep, ha_url='http://synthetic/core/api', ha_token='synthetic', request=request)
             adapter = LightGroupAdapter(bridge, monotonic=lambda: self.now)
             self.assertTrue(adapter.advertise())
             self.assertEqual(adapter.run_once()['status'], 'unknown')

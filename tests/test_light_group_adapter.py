@@ -27,7 +27,7 @@ class AdapterTests(unittest.TestCase):
         self.lost_ack = False
         self.lost_dispatch = False
         self.after_auth = lambda: None
-        self.bridge = SimpleNamespace(directory=Path(self.directory.name), credentials={"bridge_id": "bridge", "token": "a" * 64}, read_only=False, stopping=lambda: False, allowlist=set(self.claim["entities"]), tracked=[{"entity_id": e, "control_enabled": True} for e in self.claim["entities"]], clock=lambda: self.now, sleep=self.sleep, ha_url="http://supervisor/core/api", ha_token="local-secret", request=self.request)
+        self.bridge = SimpleNamespace(_ensure_window=lambda:None, _check_window=lambda:None, directory=Path(self.directory.name), credentials={"bridge_id": "bridge", "token": "a" * 64}, read_only=False, stopping=lambda: False, allowlist=set(self.claim["entities"]), tracked=[{"entity_id": e, "control_enabled": True} for e in self.claim["entities"]], clock=lambda: self.now, sleep=self.sleep, ha_url="http://supervisor/core/api", ha_token="local-secret", request=self.request)
         self.adapter = LightGroupAdapter(self.bridge, monotonic=lambda: self.now)
 
     def sleep(self, amount):

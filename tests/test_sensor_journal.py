@@ -1,3 +1,4 @@
+from service_fixture import paired
 import copy
 import sys
 import tempfile
@@ -32,7 +33,7 @@ class JournalTests(unittest.TestCase):
             if not self.online:
                 raise bridge.BridgeError()
             return copy.deepcopy(self.answer)
-        self.c = bridge.Connector({'entity_ids': [ENTITY]}, self.temp.name,
+        self.c = paired(bridge.Connector, {'entity_ids': [ENTITY]}, self.temp.name,
                                   request=request, clock=lambda: self.now)
         self.c.credentials.update(bridge_id=pairing)
         self.c.save()

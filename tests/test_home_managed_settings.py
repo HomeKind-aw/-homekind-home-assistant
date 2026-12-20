@@ -80,6 +80,8 @@ class ManagedSettingsTests(unittest.TestCase):
             try:
                 atomic_json(manager.settings, self.options())
                 atomic_json(manager.credentials, {"bridge_id": "test-bridge", "token": "c" * 64})
+                from unittest.mock import Mock
+                manager.connector = Mock(credentials={"bridge_id": "test-bridge"}, stream_connected=False)
                 before = manager.credentials.read_bytes()
                 reports = []
                 def request(url, token, data, **kwargs):
@@ -102,6 +104,8 @@ class ManagedSettingsTests(unittest.TestCase):
             try:
                 atomic_json(manager.settings, self.options())
                 atomic_json(manager.credentials, {"bridge_id": "test-bridge", "token": "c" * 64})
+                from unittest.mock import Mock
+                manager.connector = Mock(credentials={"bridge_id": "test-bridge"}, stream_connected=False)
                 def request(*args, **kwargs):
                     atomic_json(manager.settings, {**self.options(), "managed_settings": False, "management_id": ""})
                     return {"desired": self.response()}
@@ -119,6 +123,8 @@ class ManagedSettingsTests(unittest.TestCase):
             try:
                 atomic_json(manager.settings, self.options())
                 atomic_json(manager.credentials, {"bridge_id": "test-bridge", "token": "c" * 64})
+                from unittest.mock import Mock
+                manager.connector = Mock(credentials={"bridge_id": "test-bridge"}, stream_connected=False)
                 manager.request = lambda *args, **kwargs: {"desired": self.response()}
                 with patch("setup_server.atomic_json", side_effect=OSError("synthetic disk failure")):
                     with self.assertRaises(OSError):
@@ -135,6 +141,8 @@ class ManagedSettingsTests(unittest.TestCase):
             try:
                 atomic_json(manager.settings, self.options())
                 atomic_json(manager.credentials, {"bridge_id": "test-bridge", "token": "c" * 64})
+                from unittest.mock import Mock
+                manager.connector = Mock(credentials={"bridge_id": "test-bridge"}, stream_connected=False)
                 manager.configure({"entity_ids": self.options()["entity_ids"], "read_only": False})
                 self.assertNotEqual(manager.options()["management_id"], "a" * 32)
                 with self.assertRaises(settings.SettingsError):

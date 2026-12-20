@@ -72,7 +72,7 @@ class NetworkSetupTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.m, self.h = Manager(self.tmp.name), Home()
-        self.client = SimpleNamespace(credentials={'token': 'synthetic-test-token', 'bridge_id': SID})
+        self.client = SimpleNamespace(_ensure_window=lambda:None, _check_window=lambda:None, credentials={'token': 'synthetic-test-token', 'bridge_id': SID})
         self.worker = NetworkSetup(self.m, lambda client: self.h, clock=lambda: 1792972800)
 
     def step(self):

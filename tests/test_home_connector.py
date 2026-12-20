@@ -1,3 +1,4 @@
+from service_fixture import paired
 import json
 import importlib.util
 import sys
@@ -29,7 +30,7 @@ class ConnectorTests(unittest.TestCase):
                 return self.state("on" if change and called else "off", assumed, "2026-10-14T00:00:01Z" if called else "2026-10-14T00:00:00Z")
             return {}
         with tempfile.TemporaryDirectory() as directory:
-            c=bridge.Connector({"ha_url":"http://local-test","read_only":False,"entity_ids":["switch.test_plug","sensor.room_temperature"]},directory,request=request,sleeper=lambda _:None)
+            c=paired(bridge.Connector, {"ha_url":"http://local-test","read_only":False,"entity_ids":["switch.test_plug","sensor.room_temperature"]},directory,request=request,sleeper=lambda _:None)
             c.ha_token="local-only-token";c.credentials["bridge_id"]="fixture";c.tracked=[{"entity_id":"switch.test_plug","control_enabled":True}]
             c.execute({"id":"fixture-command","lease_id":"fixture-lease","entity_id":"switch.test_plug"})
         return calls
@@ -69,7 +70,7 @@ class ConnectorTests(unittest.TestCase):
             if '/services/' in url: raise bridge.BridgeError('Connection unavailable')
             return {}
         with tempfile.TemporaryDirectory() as directory:
-            c=bridge.Connector({"ha_url":"http://local-test","read_only":False,"entity_ids":["switch.test_plug","sensor.room_temperature"]},directory,request=request);c.ha_token='local';c.credentials['bridge_id']='fixture';c.tracked=[{"entity_id":"switch.test_plug","control_enabled":True}]
+            c=paired(bridge.Connector, {"ha_url":"http://local-test","read_only":False,"entity_ids":["switch.test_plug","sensor.room_temperature"]},directory,request=request);c.ha_token='local';c.credentials['bridge_id']='fixture';c.tracked=[{"entity_id":"switch.test_plug","control_enabled":True}]
             c.execute({"id":"fixture-command","lease_id":"fixture-lease","entity_id":"switch.test_plug"})
         self.assertEqual(sum('/services/' in u for u,_ in calls),1)
         self.assertEqual(calls[-1][1]['status'],'unconfirmed')
@@ -82,7 +83,7 @@ class ConnectorTests(unittest.TestCase):
                 return [self.state(),{"entity_id":"sensor.room_temperature","state":"21.0","attributes":{"device_class":"temperature","unit_of_measurement":"°C"},"last_updated":"2026-10-14T00:00:00Z","last_changed":"2026-10-14T00:00:00Z"}]
             return {"tracked":[]}
         with tempfile.TemporaryDirectory() as directory:
-            c=bridge.Connector({"ha_url":"http://local-test","read_only":False,"entity_ids":["switch.test_plug","sensor.room_temperature"]},directory,request=request);c.ha_token="local-ha-secret";c.credentials["bridge_id"]="fixture";c.tracked=[{"entity_id":"switch.test_plug"}];c.sync()
+            c=paired(bridge.Connector, {"ha_url":"http://local-test","read_only":False,"entity_ids":["switch.test_plug","sensor.room_temperature"]},directory,request=request);c.ha_token="local-ha-secret";c.credentials["bridge_id"]="fixture";c.tracked=[{"entity_id":"switch.test_plug"}];c.sync()
         cloud=calls[-1];self.assertNotEqual(cloud[1],"local-ha-secret");self.assertEqual(len(cloud[2]["states"]),1);self.assertNotIn("state",cloud[2]["catalog"][0]);self.assertEqual(len(cloud[2]["catalog"]),2)
 
     def test_uploads_continue_while_a_device_command_is_slow(self):
@@ -93,7 +94,7 @@ class ConnectorTests(unittest.TestCase):
         entered, release, uploaded, stop = [threading.Event() for _ in range(4)]
         claims=[{"id":"one"}]
         with tempfile.TemporaryDirectory() as directory, patch.object(bridge, 'HAStream', NoStream):
-            c=bridge.Connector({"read_only":False}, directory)
+            c=paired(bridge.Connector, {"read_only":False}, directory)
             c.enrol=lambda:None;c.ready.set()
             def cloud(operation, data=None):
                 return {"commands":[claims.pop()] if claims else []} if operation in ("poll", "collect") else {"ok": True}
@@ -115,7 +116,7 @@ class ConnectorTests(unittest.TestCase):
     def test_one_slow_device_does_not_block_other_leased_commands(self):
         entered=threading.Barrier(4);release=threading.Event();stop=threading.Event()
         with tempfile.TemporaryDirectory() as directory:
-            c=bridge.Connector({"read_only":False},directory);c.external_stop=stop;c.ready.set()
+            c=paired(bridge.Connector, {"read_only":False},directory);c.external_stop=stop;c.ready.set()
             claims=[{"id":str(i)} for i in range(3)]
             c.cloud=lambda *args:{"commands":claims}
             def execute(claim):entered.wait(timeout=3);release.wait(3)
@@ -135,7 +136,7 @@ class ConnectorTests(unittest.TestCase):
                 return {"entity_id":"switch.test_plug","domain":"switch","service":"turn_on","desired":"on","expires_at":"2099-01-01T00:00:00Z"}
             return {}
         with tempfile.TemporaryDirectory() as directory:
-            c=bridge.Connector({"read_only":False,"entity_ids":["switch.test_plug"]},directory,request=request)
+            c=paired(bridge.Connector, {"read_only":False,"entity_ids":["switch.test_plug"]},directory,request=request)
             c.ha_token='local';c.credentials['bridge_id']='fixture';c.external_stop=stop;c.tracked=[{"entity_id":"switch.test_plug","control_enabled":True}]
             c.execute({"id":"one","lease_id":"lease","entity_id":"switch.test_plug"})
         self.assertFalse(any('/services/' in url for url in calls))
@@ -143,7 +144,7 @@ class ConnectorTests(unittest.TestCase):
     def test_heartbeat_persists_one_batch_instead_of_each_device(self):
         with tempfile.TemporaryDirectory() as directory:
             entities=['switch.test_'+str(i) for i in range(80)]
-            c=bridge.Connector({"entity_ids":entities},directory,request=lambda *args:{"tracked":[]})
+            c=paired(bridge.Connector, {"entity_ids":entities},directory,request=lambda *args:{"tracked":[]})
             c.credentials['bridge_id']='fixture';c.tracked=[{"entity_id":e} for e in entities];c.stream_connected=True
             c.current={e:{**self.state(),"entity_id":e} for e in entities}
             with patch.object(c,'save_pending') as save:c.stream_sync()
@@ -155,7 +156,7 @@ class ConnectorTests(unittest.TestCase):
             def start(self):pass
             def stop(self):pass
         with tempfile.TemporaryDirectory() as directory, patch.object(bridge,'HAStream',NoStream):
-            c=bridge.Connector({"read_only":False},directory);c.enrol=lambda:None;c.stream_sync=lambda:c.ready.set()
+            c=paired(bridge.Connector, {"read_only":False},directory);c.enrol=lambda:None;c.stream_sync=lambda:c.ready.set()
             def revoked(*args):raise bridge.AccessEnded('fixture')
             c.cloud=revoked;settings=threading.Event()
             with self.assertRaises(bridge.AccessEnded):c.run(settings)
@@ -177,7 +178,7 @@ class ConnectorTests(unittest.TestCase):
     def test_media_players_cannot_use_light_or_plug_service_commands(self):
         calls=[]
         with tempfile.TemporaryDirectory() as directory:
-            c=bridge.Connector({'read_only':False,'entity_ids':['media_player.tv']},directory,request=lambda *args:calls.append(args));c.ha_token='local'
+            c=paired(bridge.Connector, {'read_only':False,'entity_ids':['media_player.tv']},directory,request=lambda *args:calls.append(args));c.ha_token='local'
             c.execute({'id':'synthetic','lease_id':'synthetic','entity_id':'media_player.tv'})
         self.assertEqual(calls,[])
 
@@ -225,7 +226,7 @@ class ExtendedReadingTests(unittest.TestCase):
         def request(url,token,data=None):
             sent.append(data);return {"tracked":[{"entity_id":"sensor.heart_rate","kind":"health","collect_health":False}]}
         with tempfile.TemporaryDirectory() as directory:
-            c=bridge.Connector({"entity_ids":["sensor.heart_rate"]},directory,request=request,clock=lambda:1792108800)
+            c=paired(bridge.Connector, {"entity_ids":["sensor.heart_rate"]},directory,request=request,clock=lambda:1792108800)
             c.credentials["bridge_id"]="fixture";c.stream_connected=True
             s=self.source("sensor.heart_rate")
             c.tracked=[{"entity_id":"sensor.heart_rate","kind":"health","collect_health":False}]
@@ -240,7 +241,7 @@ class ExtendedReadingTests(unittest.TestCase):
     def test_extended_sources_can_never_be_sent_as_on_off_controls(self):
         calls=[]
         with tempfile.TemporaryDirectory() as directory:
-            c=bridge.Connector({"entity_ids":["camera.front","event.doorbell","sensor.heart_rate"],"read_only":False},directory,request=lambda *args:calls.append(args))
+            c=paired(bridge.Connector, {"entity_ids":["camera.front","event.doorbell","sensor.heart_rate"],"read_only":False},directory,request=lambda *args:calls.append(args))
             for entity in c.allowlist:c.execute({"entity_id":entity})
         self.assertEqual(calls,[])
 
@@ -263,7 +264,7 @@ class CommissioningReadingTests(unittest.TestCase):
         source = {"entity_id": "sensor.magic_button_battery", "state": "100", "last_updated": stamp, "last_changed": stamp, "attributes": {"friendly_name": "Magic Button Battery", "device_class": "battery"}}
         candidate = bridge.button_candidates([source], stamp)[0]
         with tempfile.TemporaryDirectory() as directory:
-            connector = bridge.Connector({"entity_ids": [candidate["entity_id"]]}, directory, clock=lambda: now + 1)
+            connector = paired(bridge.Connector, {"entity_ids": [candidate["entity_id"]]}, directory, clock=lambda: now + 1)
             connector.tracked = [{"entity_id": candidate["entity_id"], "id": "button", "kind": "other"}]
             connector.current[candidate["entity_id"]] = candidate
             connector.button_sources = {source["entity_id"]: candidate["entity_id"]}
@@ -296,9 +297,9 @@ class WeatherReadingTests(unittest.TestCase):
 
     def test_only_locally_selected_weather_is_shared_without_device_registration(self):
         with tempfile.TemporaryDirectory() as directory:
-            c=bridge.Connector({'entity_ids':['weather.home']},directory);c.credentials['bridge_id']='fixture';c.stream_connected=True
+            c=paired(bridge.Connector, {'entity_ids':['weather.home']},directory);c.credentials['bridge_id']='fixture';c.stream_connected=True
             c.current={'weather.home':self.source(),'weather.other':{**self.source(),'entity_id':'weather.other'}}
-            payloads=[];c.cloud=lambda operation,payload:payloads.append(payload) or {'tracked':[]}
+            payloads=[];c.cloud=lambda operation,payload,**kwargs:payloads.append(payload) or {'tracked':[]}
             c.stream_sync();self.assertEqual(len(payloads[0]['bridge_info']['weather']),1);self.assertEqual(payloads[0]['states'],[])
             self.assertNotIn('private',json.dumps(payloads[0]['bridge_info']['weather']))
             c.allowlist.clear();c.stream_sync();self.assertEqual(payloads[1]['bridge_info']['weather'],[])

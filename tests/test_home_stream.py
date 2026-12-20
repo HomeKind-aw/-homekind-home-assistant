@@ -1,3 +1,4 @@
+from service_fixture import paired
 import importlib.util
 import sys
 import json
@@ -19,7 +20,7 @@ def state(entity='binary_sensor.lounge', value='on', at='2026-10-14T00:00:01Z', 
 
 class StreamTests(unittest.TestCase):
     def connector(self, directory, request=lambda *args: {'tracked': []}, **options):
-        c=bridge.Connector({'ha_url':'http://localhost:8123','entity_ids':['binary_sensor.lounge'], **options},directory,request=request,clock=lambda:NOW)
+        c=paired(bridge.Connector, {'ha_url':'http://localhost:8123','entity_ids':['binary_sensor.lounge'], **options},directory,request=request,clock=lambda:NOW)
         c.ha_token='local-fixture-only';c.credentials['bridge_id']='fixture';c.tracked=[{'entity_id':'binary_sensor.lounge'}]
         return c
 
@@ -262,7 +263,7 @@ class NativeButtonTests(unittest.TestCase):
             except Exception as e:errors.append(e)
         with serve(handler,'127.0.0.1',0) as server,tempfile.TemporaryDirectory() as directory:
             thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
-            c=bridge.Connector({'ha_url':f'http://127.0.0.1:{server.socket.getsockname()[1]}','entity_ids':[virtual]},directory,request=lambda *args:[battery]);c.ha_token='local-fixture';c.tracked=[{'entity_id':virtual}]
+            c=paired(bridge.Connector, {'ha_url':f'http://127.0.0.1:{server.socket.getsockname()[1]}','entity_ids':[virtual]},directory,request=lambda *args:[battery]);c.ha_token='local-fixture';c.tracked=[{'entity_id':virtual}]
             stream=bridge.HAStream(c);stream.start()
             deadline=time.monotonic()+5
             while time.monotonic()<deadline and c.current.get(virtual,{}).get('attributes',{}).get('event_type')!='hold':time.sleep(.01)
@@ -276,7 +277,7 @@ class NativeButtonTests(unittest.TestCase):
             self.assertNotIn('sensor.magic_button_battery',c.current)
             mqtt=[v for v in calls if v['type']=='mqtt/subscribe'];self.assertEqual(len(mqtt),1);self.assertEqual(mqtt[0]['topic'],'zigbee2mqtt/Magic Button/action')
             self.assertNotIn('fire_event',str(calls));self.assertNotIn('call_service',str(calls));self.assertNotIn('automation/config',str(calls))
-            restored=bridge.Connector({'entity_ids':[virtual]},directory)
+            restored=paired(bridge.Connector, {'entity_ids':[virtual]},directory)
             self.assertEqual([v['event_type'] for v in restored.pending.values() if v.get('event_type')],['single','double','triple','hold'])
             sent=[];c.credentials['bridge_id']='synthetic-button-bridge';c.request=lambda url,token,payload:(sent.append(payload) or {'tracked':[{'entity_id':virtual}]});c.stream_connected=True;c.stream_sync()
             self.assertEqual([v['event_type'] for v in sent[-1]['states'] if v.get('event_type')],['single','double','triple','hold']);self.assertEqual(c.pending,{})
@@ -284,7 +285,7 @@ class NativeButtonTests(unittest.TestCase):
 
     def test_subscription_denied_keeps_other_sensor_stream_and_reports_button_unconnected(self):
         with tempfile.TemporaryDirectory() as directory:
-            c=bridge.Connector({'entity_ids':[]},directory);s=bridge.HAStream(c,connect=lambda:None)
+            c=paired(bridge.Connector, {'entity_ids':[]},directory);s=bridge.HAStream(c,connect=lambda:None)
             c.stream_connected=True;c.button_sources={'sensor.button_battery':'event.virtual'};c.current['event.virtual']={'attributes':{'friendly_name':'Button press'}}
             s.button_requests={};s.button_subscriptions={('sensor.button_battery','selected/action',False):10};s.button_routes={10:{'source':'sensor.button_battery','topic':'selected/action','json_action':False,'actions':{'single':'single'},'active':False}}
             s.button_result(None,{'id':10,'success':False,'error':{'code':'unauthorized'}})

@@ -211,7 +211,12 @@ class LocalHome:
         if type(duration) is not int or not 0 <= duration <= 90:
             raise BridgeError("Choose a short pairing window.")
         if route.get("kind") == "zha" and route.get("key") == "zha":
-            self.c.ha("services/zha/permit", {"duration": duration})
+            # Local cleanup must still close the radio after a service outage.
+            # Only the fixed stop command may run without a current window.
+            if duration == 0 and self.c.service_windows_enabled:
+                self.c.request(self.c.ha_url + "/services/zha/permit", self.c.ha_token, {"duration": 0})
+            else:
+                self.c.ha("services/zha/permit", {"duration": duration})
             return
         expected = z2m_route({"entities": [{"discovery_data": {"payload": {"device": {"manufacturer": "Zigbee2MQTT", "model": "Bridge"}, "command_topic": route.get("command_topic"), "state_topic": str(route.get("command_topic", "")).removesuffix("/request/permit_join") + "/info", "payload_off": '{"time":0}'}}}]})
         if route.get("kind") != "zigbee2mqtt" or expected is None or any(route.get(k) != expected[k] for k in ("key", "command_topic", "response_topic")):
@@ -220,7 +225,11 @@ class LocalHome:
         with self.socket() as ws:
             self.auth(ws)
             self.query(ws, 1, "mqtt/subscribe", topic=route["response_topic"], qos=0)
-            self.c.ha("services/mqtt/publish", {"topic": route["command_topic"], "payload": json.dumps({"time": duration, "transaction": transaction}), "qos": 0, "retain": False})
+            data = {"topic": expected["command_topic"], "payload": json.dumps({"time": duration, "transaction": transaction}), "qos": 0, "retain": False}
+            if duration == 0 and self.c.service_windows_enabled:
+                self.c.request(self.c.ha_url + "/services/mqtt/publish", self.c.ha_token, data)
+            else:
+                self.c.ha("services/mqtt/publish", data)
             for _ in range(20):
                 message = self.receive(ws)
                 event = message.get("event", {})
@@ -273,7 +282,9 @@ class DeviceOnboarding:
                 pass
 
     def authorised(self, directive, operation):
+        self.client._ensure_window()
         result = self.manager.request(CLOUD_URL + "/onboarding-authorize", self.client.credentials["token"], {"bridge_id": self.client.credentials["bridge_id"], "session_id": directive["session_id"], "management_id": directive["management_id"], "operation": operation, "revision": directive.get("revision", 0)}, timeout=5)
+        self.client._check_window()
         return isinstance(result, dict) and result.get("authorised") is True
 
     def act(self, directive, options):
@@ -348,6 +359,8 @@ class DeviceOnboarding:
             self.saved["appended_entity_ids"] = [entity for entity in ids if entity not in current["entity_ids"]]
             self.saved["enrol_pending"] = receipt
             self.save()
+            # Closing pairing and persisting the receipt can take time.
+            self.client._check_window()
             atomic_json(self.manager.settings, {**current, "entity_ids": selected, "management_id": new_id, "applied_revision": 0})
             self.saved["receipt"] = receipt
             self.saved.pop("enrol_pending", None)
@@ -402,6 +415,7 @@ class DeviceOnboarding:
         report = {"bridge_id": self.client.credentials["bridge_id"], "protocol": PROTOCOL, "version": VERSION, "management_id": options.get("management_id", ""), "available": self.available,
                   "discovery_supported": bool(active and getattr(self.home, "discovery_supported", False)), "discoveries": getattr(self.home, "discoveries", []) if active else [],
                   "adapters": adapters, "session_id": self.saved.get("session_id"), "candidates": self.rows if active else [], "pair_confirmed": bool(self.saved.get("pair_confirmed") and not self.saved.get("pair_closed")), "error": self.error, "receipt": receipt}
+        self.client._ensure_window()
         response = self.manager.request(CLOUD_URL + "/onboarding", self.client.credentials["token"], report, timeout=5)
         if not isinstance(response, dict):
             raise BridgeError("Device setup is reconnecting.")
@@ -423,6 +437,7 @@ class DeviceOnboarding:
                 self.saved.pop("session_id", None)
                 self.save()
             return
+        self.client._check_window()
         self.act(directive, options)
         if self.network_setup is not None and isinstance(directive, dict) and directive.get("mode") == "existing" and directive.get("phase") in ("queued", "searching", "ready"):
             try:
