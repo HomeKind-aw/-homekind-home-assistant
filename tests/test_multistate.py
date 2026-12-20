@@ -1,3 +1,4 @@
+from service_fixture import paired
 import importlib.util
 import json
 from pathlib import Path
@@ -71,7 +72,7 @@ class MultiStateTests(unittest.TestCase):
     def test_selected_rapid_events_survive_retry_and_outbox_reload(self):
         with tempfile.TemporaryDirectory() as directory:
             options = {'entity_ids': ['event.p100_action'], 'read_only': True}
-            c = bridge.Connector(options, directory, request=lambda *a, **kw: {}, clock=lambda: 1794650405)
+            c = paired(bridge.Connector, options, directory, request=lambda *a, **kw: {}, clock=lambda: 1794650405)
             c.tracked = [{'entity_id': 'event.p100_action', 'kind': 'other'}]
             for i, action in enumerate(('movement', 'vibration', 'triple_tap')):
                 row = self.event(action, '2026-11-14T10:00:0%d+00:00' % i)
@@ -80,7 +81,7 @@ class MultiStateTests(unittest.TestCase):
             self.assertEqual(len(c.pending), 3)
             c.accept_state(self.row('sensor.p100_orientation', 'face_up'))
             self.assertEqual(len(c.pending), 3)
-            restored = bridge.Connector(options, directory, request=lambda *a, **kw: {}, clock=lambda: 1794650405)
+            restored = paired(bridge.Connector, options, directory, request=lambda *a, **kw: {}, clock=lambda: 1794650405)
             self.assertEqual(len(restored.pending), 3)
             self.assertEqual({r['event_type'] for r in restored.pending.values()}, {'movement', 'vibration', 'triple_tap'})
 

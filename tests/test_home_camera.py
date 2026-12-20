@@ -13,7 +13,7 @@ spec.loader.exec_module(camera)
 
 class CameraTests(unittest.TestCase):
     def connector(self, **kwargs):
-        c = SimpleNamespace(live_cameras={"camera.qa"}, allowlist={"camera.qa"}, supervisor=True,
+        c = SimpleNamespace(_ensure_window=lambda:None, _check_window=lambda:None, live_cameras={"camera.qa"}, allowlist={"camera.qa"}, supervisor=True,
                             ha_token="private-local-test-token", credentials={"bridge_id":"11111111-1111-4111-8111-111111111111","token":"a"*64},
                             stopping=lambda:False, ha=lambda path:{"state":"idle"})
         c.__dict__.update(kwargs)

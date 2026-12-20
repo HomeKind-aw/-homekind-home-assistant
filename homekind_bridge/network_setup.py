@@ -76,6 +76,7 @@ class NetworkSetup:
             return bool(self.manager.paired() and now.get("managed_settings") and now.get("management_id") == options.get("management_id"))
 
     def call(self, client, options, op, **payload):
+        client._ensure_window()
         return self.manager.request(CLOUD_URL + "/network-setup", client.credentials["token"], {
             "bridge_id": client.credentials["bridge_id"], "operation": op,
             "payload": {"protocol": 1, "management_id": options.get("management_id", ""), **payload}

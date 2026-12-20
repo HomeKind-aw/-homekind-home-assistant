@@ -47,7 +47,7 @@ class OnboardingTests(unittest.TestCase):
         self.reports = []
         self.manager.request = self.request
         self.worker = ob.DeviceOnboarding(self.manager, Home, clock=lambda: self.now)
-        self.worker.client = SimpleNamespace(credentials=json.loads(self.credentials))
+        self.worker.client = SimpleNamespace(_ensure_window=lambda:None, credentials=json.loads(self.credentials))
         self.worker.home = Home(self.worker.client)
         self.worker.rows = ob.candidates([STATE])
         self.directive = {'session_id': SID, 'management_id': 'a' * 32, 'mode': 'zigbee', 'adapter': 'zha', 'phase': 'searching', 'expires_at': '2027-01-15T08:05:00Z', 'pair_until': '2027-01-15T08:01:30Z', 'revision': 0}
@@ -179,7 +179,7 @@ class OnboardingTests(unittest.TestCase):
             self.worker.act(self.approved(), self.options)
         saved = self.manager.options()
         restarted = ob.DeviceOnboarding(self.manager, Home, clock=lambda: self.now)
-        fake = SimpleNamespace(credentials=json.loads(self.credentials), ha=lambda *a: [STATE])
+        fake = SimpleNamespace(_ensure_window=lambda:None, credentials=json.loads(self.credentials), ha=lambda *a: [STATE])
         with patch.object(ob, 'Connector', return_value=fake):
             restarted.step()
         self.assertEqual(self.manager.options(), saved)
@@ -187,14 +187,14 @@ class OnboardingTests(unittest.TestCase):
         self.assertEqual(self.reports[-1][1]['candidates'], [])
 
     def test_no_device_catalogue_is_uploaded_outside_an_explicit_session(self):
-        fake = SimpleNamespace(credentials=json.loads(self.credentials), ha=lambda *a: [STATE])
+        fake = SimpleNamespace(_ensure_window=lambda:None, credentials=json.loads(self.credentials), ha=lambda *a: [STATE])
         with patch.object(ob, 'Connector', return_value=fake):
             self.worker.step()
         self.assertEqual(self.reports[-1][1]['candidates'], [])
 
     def test_cancelled_receipt_rolls_back_only_newly_appended_entities(self):
         self.worker.act(self.approved(), self.options)
-        fake = SimpleNamespace(credentials=json.loads(self.credentials), ha=lambda *a: [STATE])
+        fake = SimpleNamespace(_ensure_window=lambda:None, credentials=json.loads(self.credentials), ha=lambda *a: [STATE])
         self.manager.request = lambda *a, **k: {'directive': None, 'receipt_accepted': True, 'receipt_status': 'cancelled'}
         with patch.object(ob, 'Connector', return_value=fake):
             self.worker.step()

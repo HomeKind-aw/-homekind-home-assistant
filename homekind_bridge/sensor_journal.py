@@ -90,7 +90,7 @@ class Journal:
                             (at, *key))
             return True
 
-    def prepare(self, live=None):
+    def prepare(self, live=None, since=""):
         with self.lock, self.db:
             self.expire()
             info = dict(protocol=1, dropped=self.get('dropped', 0), rows=[])
@@ -99,7 +99,7 @@ class Journal:
             if self.confirmed is None or not 0 <= self.c.clock() - self.confirmed < 30:
                 return info, ids
             for seq, entity, device, at, state, request in self.db.execute(
-                    'SELECT seq,entity,device,at,state,request FROM changes ORDER BY seq LIMIT ?', (BATCH,)):
+                    'SELECT seq,entity,device,at,state,request FROM changes WHERE at >= ? ORDER BY seq LIMIT ?', (since, BATCH)):
                 ids.append(seq)
                 # A quick open/close can end at the cloud's previous state.
                 # Send both edges even if the latest live state looks unchanged.

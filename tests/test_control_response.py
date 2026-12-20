@@ -1,3 +1,4 @@
+from service_fixture import paired
 import importlib.util
 import json
 import socket
@@ -142,7 +143,7 @@ class ControlResponseTests(unittest.TestCase):
         try:
             client.request(url + '/warmup', 'synthetic', {}, timeout=1)
             with tempfile.TemporaryDirectory() as directory:
-                c = bridge.Connector({'read_only': False, 'entity_ids': ['light.fixture']}, directory, request=request)
+                c = paired(bridge.Connector, {'read_only': False, 'entity_ids': ['light.fixture']}, directory, request=request)
                 c.ha_token = 'synthetic'
                 c.credentials['bridge_id'] = 'synthetic'
                 c.tracked = [{'entity_id': 'light.fixture', 'control_enabled': True}]
@@ -161,7 +162,7 @@ class ControlResponseTests(unittest.TestCase):
     def test_next_command_uses_a_free_slot_while_an_earlier_device_is_slow(self):
         entered, later, release = threading.Event(), threading.Event(), threading.Event()
         with tempfile.TemporaryDirectory() as directory:
-            c = bridge.Connector({'read_only': False}, directory, request=lambda *args: {})
+            c = paired(bridge.Connector, {'read_only': False}, directory, request=lambda *args: {})
             c.ready.set()
             pending = [{'id': 'slow'}, {'id': 'fast'}, {'id': 'later'}]
             lock = threading.Lock()
@@ -201,7 +202,7 @@ class ControlResponseTests(unittest.TestCase):
     def test_uncertain_websocket_send_never_falls_back_to_http(self):
         calls = []
         with tempfile.TemporaryDirectory() as directory:
-            c = bridge.Connector({}, directory, request=lambda *args, **kwargs: calls.append(args) or {})
+            c = paired(bridge.Connector, {}, directory, request=lambda *args, **kwargs: calls.append(args) or {})
             c.native_transport = True
             class Socket:
                 def call(self, *args, **kwargs):
@@ -219,7 +220,8 @@ class ControlResponseTests(unittest.TestCase):
 
     def test_websocket_matches_results_and_sends_one_action(self):
         class C:
-            pass
+            def _check_window(self):
+                pass
         commands = HACommands(C(), connect=lambda: None)
         sent = []
         class Socket:
@@ -238,7 +240,7 @@ class ControlResponseTests(unittest.TestCase):
 
     def test_live_cache_is_not_used_when_the_ha_stream_is_disconnected(self):
         with tempfile.TemporaryDirectory() as directory:
-            c = bridge.Connector({}, directory, request=lambda *args, **kwargs: {'state': 'fresh'})
+            c = paired(bridge.Connector, {}, directory, request=lambda *args, **kwargs: {'state': 'fresh'})
             c.native_transport = True
             c.current['light.fixture'] = {'state': 'old'}
             c.stream_connected = True

@@ -133,6 +133,7 @@ class HACommands(threading.Thread):
         with self.lock:
             if not self.connected.is_set() or self.socket is None:
                 raise NotConnected('Home Assistant controls are reconnecting.')
+            self.c._check_window()
             self.sequence += 1
             ident = self.sequence
             record = {'done': done, 'result': None}
@@ -240,6 +241,7 @@ class CommandWake(threading.Thread):
         delay = 1
         while not self.c.stopping():
             try:
+                self.c._ensure_window()
                 bridge = self.c.credentials.get('bridge_id', '')
                 # No bearer credential in a URL, subprotocol, log or stored file.
                 url = self.c.cloud_root.replace('https://', 'wss://', 1).rsplit('/', 1)[0] + '/homekind-command-wake?bridge_id=' + urllib.parse.quote(bridge, safe='') + '&protocol=2'
@@ -248,6 +250,7 @@ class CommandWake(threading.Thread):
                                   ping_interval=10, ping_timeout=5, max_size=2048) as socket:
                     self.socket = socket
                     while not self.c.stopping():
+                        self.c._check_window()
                         try:
                             message = json.loads(socket.recv(timeout=1))
                         except TimeoutError:

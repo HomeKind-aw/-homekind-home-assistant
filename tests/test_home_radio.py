@@ -1,3 +1,4 @@
+from service_fixture import paired
 import importlib.util
 import json
 from pathlib import Path
@@ -23,7 +24,7 @@ class RadioTests(unittest.TestCase):
     def connector(self, request=None):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        c = bridge.Connector({'entity_ids': ['media_player.sonos'], 'media_control_entity_ids': ['media_player.sonos']}, directory.name, request=request or (lambda *a: {'ok': True}))
+        c = paired(bridge.Connector, {'entity_ids': ['media_player.sonos'], 'media_control_entity_ids': ['media_player.sonos']}, directory.name, request=request or (lambda *a: {'ok': True}))
         c.ha_token = 'local-test-only'
         c.credentials.update(bridge_id='synthetic', token='cloud-test-only')
         c.stream_connected = True

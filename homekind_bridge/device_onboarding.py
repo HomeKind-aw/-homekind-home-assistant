@@ -273,6 +273,7 @@ class DeviceOnboarding:
                 pass
 
     def authorised(self, directive, operation):
+        self.client._ensure_window()
         result = self.manager.request(CLOUD_URL + "/onboarding-authorize", self.client.credentials["token"], {"bridge_id": self.client.credentials["bridge_id"], "session_id": directive["session_id"], "management_id": directive["management_id"], "operation": operation, "revision": directive.get("revision", 0)}, timeout=5)
         return isinstance(result, dict) and result.get("authorised") is True
 
@@ -402,6 +403,7 @@ class DeviceOnboarding:
         report = {"bridge_id": self.client.credentials["bridge_id"], "protocol": PROTOCOL, "version": VERSION, "management_id": options.get("management_id", ""), "available": self.available,
                   "discovery_supported": bool(active and getattr(self.home, "discovery_supported", False)), "discoveries": getattr(self.home, "discoveries", []) if active else [],
                   "adapters": adapters, "session_id": self.saved.get("session_id"), "candidates": self.rows if active else [], "pair_confirmed": bool(self.saved.get("pair_confirmed") and not self.saved.get("pair_closed")), "error": self.error, "receipt": receipt}
+        self.client._ensure_window()
         response = self.manager.request(CLOUD_URL + "/onboarding", self.client.credentials["token"], report, timeout=5)
         if not isinstance(response, dict):
             raise BridgeError("Device setup is reconnecting.")

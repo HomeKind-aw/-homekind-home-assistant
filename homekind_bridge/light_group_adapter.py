@@ -34,6 +34,7 @@ class LightGroupAdapter:
 
     def _cloud(self, operation, payload):
         credentials = self.bridge.credentials
+        self.bridge._ensure_window()
         return self.bridge.request(CLOUD_URL + "/group-" + operation,
                                    credentials["token"],
                                    {"bridge_id": credentials["bridge_id"], **payload},
@@ -201,6 +202,7 @@ class LightGroupAdapter:
                     return bridge.ha("services/light/" + service, copy.deepcopy(parameters), timeout=2)
                 finally:
                     times["ha_dispatch_ms"] = (time.monotonic()-before)*1000
+            bridge._check_window()
             return bridge.request(bridge.ha_url + "/services/light/" + service, bridge.ha_token, copy.deepcopy(parameters), timeout=2)
 
         try:
@@ -230,6 +232,7 @@ class VoiceLightAdapter(LightGroupAdapter):
 
     def _cloud(self, operation, payload):
         credentials = self.bridge.credentials
+        self.bridge._ensure_window()
         return self.bridge.request(VOICE_CLOUD_URL + "/voice-light-" + operation,
                                    credentials["token"],
                                    {"bridge_id": credentials["bridge_id"],

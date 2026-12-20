@@ -195,7 +195,14 @@ class SetupManager:
             payload["device_diagnostics"] = self.device_diagnostics.prepare(options)
         except Exception:
             pass  # Optional read-only checks never interrupt ordinary features.
+        current = self.connector
+        if current is None or current.credentials.get("bridge_id") != credentials["bridge_id"]:
+            return
+        current._ensure_window()
         result = self.request(CLOUD_URL + "/configuration", credentials["token"], payload, timeout=5)
+        current._check_window()
+        if self.connector is not current:
+            return
         try:
             if hasattr(self, "device_diagnostics") and isinstance(result, dict):
                 self.device_diagnostics.accept(result.get("device_diagnostics"), options, credentials)

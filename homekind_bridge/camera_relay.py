@@ -154,6 +154,7 @@ class CameraSession(threading.Thread):
                     raise ValueError("Home Assistant authentication ended")
                 socket.send(json.dumps({"id": 1, "type": "camera/webrtc/get_client_config", "entity_id": entity}))
                 while not self.stopped.is_set() and self.clock() < min(self.deadline, self.lease_until):
+                    self.connector._check_window()
                     for _ in range(20):
                         try:
                             message = self.messages.get_nowait()
@@ -206,7 +207,9 @@ class CameraRelay(threading.Thread):
         with self.lock:
             batch = list(self.outgoing)[:20]
         body = {"bridge_id": self.connector.credentials["bridge_id"], "entities": sorted(self.connector.live_cameras), "cursors": {key: session.sequence for key, session in self.sessions.items()}, "signals": batch}
+        self.connector._ensure_window()
         result = self.connector.request(CAMERA_URL, self.connector.credentials["token"], body)
+        self.connector._check_window()
         if not isinstance(result, dict) or not isinstance(result.get("sessions"), list) or len(result["sessions"]) > 2:
             raise ValueError("Invalid camera connection response")
         with self.lock:
@@ -241,6 +244,8 @@ class CameraRelay(threading.Thread):
                     # Camera failures never stop sensor uploads or home commands.
                     self.close_sessions()
                     self.sessions.clear()
+                    with self.lock:
+                        self.outgoing.clear()
                     logging.warning("Belmelo live view is waiting for its camera connection.")
                 self.stopped.wait(1 if self.sessions or self.outgoing else 8)
         finally:
