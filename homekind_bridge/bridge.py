@@ -26,6 +26,9 @@ from control_transport import JsonConnections, HACommands, CommandWake, Transpor
 from sensor_journal import Journal, TTL
 
 VERSION = "0.26.6"
+# Release switch only. Leave off until the service-window endpoint is verified
+# for all installations. Never infer support from a failed request or a setting.
+SERVICE_WINDOWS_ENABLED = False
 MAX_PENDING = 250
 MAX_OUTBOX_AGE = 86400
 HISTORY_CLASSES = {
@@ -302,10 +305,11 @@ class Connector:
         self.journal = None
         self.history_errors = 0
         self.lock = threading.RLock()
+        self.service_windows_enabled = SERVICE_WINDOWS_ENABLED
         self._window_lock = threading.Lock()
         self._lease = None
         self._window_retry = 0.0
-        self.history_floor = float("inf")
+        self.history_floor = float("inf") if self.service_windows_enabled else 0
         self.state_changed = threading.Condition(self.lock)
         self.wake = threading.Event()
         self.ready = threading.Event()
@@ -376,7 +380,7 @@ class Connector:
                 and 0 <= self.clock() - wall < seconds - margin)
 
     def _check_window(self):
-        if not self._valid_window():
+        if self.service_windows_enabled and not self._valid_window():
             raise BridgeError("Remote service is paused.")
 
     def _window_request(self, bridge):
@@ -384,6 +388,8 @@ class Connector:
                             self.credentials["token"], {"bridge_id": bridge})
 
     def _ensure_window(self):
+        if not self.service_windows_enabled:
+            return
         # Only the paired ID travels before permission. Never hold the HA state lock here.
         with self._window_lock:
             if self._valid_window(4.0):
@@ -415,7 +421,7 @@ class Connector:
                 raise
 
     def cloud(self, operation, data=None, *, floor=None):
-        if operation == "sync":
+        if self.service_windows_enabled and operation == "sync":
             # A batch built under an expired lease must be rebuilt, never renewed here.
             self._check_window()
             if floor is None or floor != self.history_floor:
@@ -498,6 +504,15 @@ class Connector:
                   if self.native_transport else self.request(self.ha_url + "/" + path, self.ha_token, data))
         return [self.enrich(s) for s in result] if path == "states" and isinstance(result, list) else self.enrich(result) if path.startswith("states/") else result
 
+    @staticmethod
+    def _event_allowed(state, floor):
+        # An HA snapshot can observe an old button press again after a gap.
+        if not floor or not state["entity_id"].startswith("event."):
+            return True
+        changed = utc_timestamp(state.get("last_changed"))
+        event_at = utc_timestamp(state.get("state"))
+        return changed >= floor and (not event_at or event_at >= floor)
+
     def sync(self):
         self._ensure_window()
         floor = self.history_floor
@@ -508,7 +523,11 @@ class Connector:
             eligible = [s for s in states if isinstance(s, dict) and safe_entity(s) and s["entity_id"] in self.allowlist]
             catalog = [catalog_entry(s) for s in eligible][:1000]
             selected = {d["entity_id"] for d in self.tracked if self.collectable(d)}
-            readings = [observation(s) for s in eligible if s["entity_id"] in selected and safe_reading(s) and (not reading_class(s).startswith("health_") or any(d["entity_id"] == s["entity_id"] and d.get("collect_health") is True for d in self.tracked))][:250]
+            readings = [observation(s) for s in eligible
+                        if s["entity_id"] in selected and safe_reading(s) and self._event_allowed(s, floor)
+                        and (not reading_class(s).startswith("health_") or any(
+                            d["entity_id"] == s["entity_id"] and d.get("collect_health") is True
+                            for d in self.tracked))][:250]
         except BridgeError:
             self.cloud("sync", {"ha_connected": False, "catalog": [], "states": [], "version": VERSION}, floor=floor)
             raise
@@ -769,9 +788,10 @@ class Connector:
         floor = self.history_floor
         with self.lock:
             tracked = {d["entity_id"] for d in self.tracked if self.collectable(d)} & self.allowlist
+            now = self.clock()
             self.pending = {k:v for k,v in self.pending.items() if v.get("entity_id") in tracked
-                            and self.history_floor <= utc_timestamp(v.get("observed_at")) <= self.clock()
-                            and self.clock()-utc_timestamp(v.get("observed_at")) < MAX_OUTBOX_AGE}
+                            and floor <= (observed := utc_timestamp(v.get("observed_at"))) <= now
+                            and now - observed < MAX_OUTBOX_AGE and self._event_allowed(v, floor)}
             heartbeat = self.clock() >= self.next_sync
             if self.stream_connected and heartbeat:
                 # Re-observe quiet entities every ten seconds, independently of busy inputs.
@@ -780,7 +800,7 @@ class Connector:
                     if len(self.pending) >= MAX_PENDING:
                         break
                     entity = state["entity_id"]
-                    if entity.startswith("event.") and utc_timestamp(state.get("last_changed")) < floor:
+                    if not self._event_allowed(state, floor):
                         continue
                     if entity in tracked and entity not in queued:
                         clean = observation(state)
@@ -819,7 +839,8 @@ class Connector:
             live = {(r["entity_id"], self.history_time(utc_timestamp(r["last_changed"])), r["state"])
                     for r in batch if 0 <= self.clock() - utc_timestamp(r.get("last_changed")) < 10}
             try:
-                history, ids = self.journal.prepare(live, self.history_time(self.history_floor))
+                since = self.history_time(floor) if floor else ""
+                history, ids = self.journal.prepare(live, since=since)
             except (OSError, sqlite3.Error, ValueError):
                 self.history_error()
         history["dropped"] += self.history_errors

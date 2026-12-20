@@ -14,6 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from bridge import AccessEnded, BridgeError, Connector, ENTITY, VERSION, CLOUD_URL, atomic_json, request_json, safe_entity, catalog_entry, button_candidates
 from health_import import HealthImports, HealthImportError
 import managed_settings
+import bridge
 
 
 class SetupError(Exception):
@@ -196,13 +197,15 @@ class SetupManager:
         except Exception:
             pass  # Optional read-only checks never interrupt ordinary features.
         current = self.connector
-        if current is None or current.credentials.get("bridge_id") != credentials["bridge_id"]:
-            return
-        current._ensure_window()
+        if bridge.SERVICE_WINDOWS_ENABLED:
+            if current is None or current.credentials.get("bridge_id") != credentials["bridge_id"]:
+                return
+            current._ensure_window()
         result = self.request(CLOUD_URL + "/configuration", credentials["token"], payload, timeout=5)
-        current._check_window()
-        if self.connector is not current:
-            return
+        if bridge.SERVICE_WINDOWS_ENABLED:
+            current._check_window()
+            if self.connector is not current:
+                return
         try:
             if hasattr(self, "device_diagnostics") and isinstance(result, dict):
                 self.device_diagnostics.accept(result.get("device_diagnostics"), options, credentials)

@@ -21,8 +21,9 @@ class ServiceWindowTest(unittest.TestCase):
         tick = patch("bridge.time.monotonic", side_effect=lambda: self.tick)
         tick.start()
         self.addCleanup(tick.stop)
-        self.c = Connector({"entity_ids": ["light.demo"]}, tmp.name, request=self.send,
-                           clock=lambda: self.wall)
+        with patch("bridge.SERVICE_WINDOWS_ENABLED", True):
+            self.c = Connector({"entity_ids": ["light.demo"]}, tmp.name, request=self.send,
+                               clock=lambda: self.wall)
         self.c.credentials["bridge_id"] = "fixture"
         self.c.cloud_root = "https://example.invalid/bridge"
 
@@ -153,3 +154,81 @@ class ServiceWindowTest(unittest.TestCase):
         with self.assertRaises(BridgeError):
             self.c.cloud("sync", {"states": []}, floor=old)
         self.assertEqual([name for name, _ in self.trace], ["service-window"] * 2)
+
+    def test_pre_window_event_is_never_made_new_by_a_snapshot(self):
+        self.c._ensure_window()
+        old = self.c.history_time(self.wall - 1)
+        event = dict(entity_id="event.demo", state=old, last_updated=old, last_changed=old,
+                     attributes=dict(device_class="button", event_type="single"))
+        self.c.allowlist.add("event.demo")
+        self.c.tracked = [{"entity_id": "event.demo"}]
+        self.c.stream_connected = True
+        self.c.accept_state(event, snapshot=True)
+        self.assertTrue(self.c.pending)
+        self.c.stream_sync()
+        self.assertEqual(self.trace[-1][1]["states"], [])
+        self.c.tracked = [{"entity_id": "event.demo"}]
+        with patch.object(self.c, "ha", return_value=[event]):
+            self.c.sync()
+        self.assertEqual(self.trace[-1][1]["states"], [])
+        current = self.c.history_time(self.wall)
+        self.assertFalse(self.c._event_allowed(dict(event, last_changed=current), self.c.history_floor))
+        self.assertTrue(self.c._event_allowed(dict(event, state=current, last_changed=current), self.c.history_floor))
+
+    def test_missing_endpoint_does_not_downgrade_an_enabled_build(self):
+        with patch.object(self.c, "_window_request", side_effect=BridgeError("HTTP 404")):
+            with self.assertRaises(BridgeError):
+                self.c.stream_sync()
+        self.assertFalse(self.c._valid_window())
+        self.assertFalse(self.trace)
+
+
+class ReleaseCompatibilityTest(unittest.TestCase):
+    def test_released_build_does_not_need_a_window_even_if_settings_request_it(self):
+        calls = []
+
+        def send(url, token, data=None, **kwargs):
+            calls.append(url.rsplit("/", 1)[-1])
+            if calls[-1] == "states":
+                return []
+            if calls[-1] == "sync":
+                return {"tracked": []}
+            if calls[-1] in ("poll", "turn_on"):
+                return {}
+            raise AssertionError("Unexpected request in the released build")
+
+        with tempfile.TemporaryDirectory() as directory:
+            c = Connector({"entity_ids": ["light.demo"], "read_only": False,
+                           "service_windows_enabled": True}, directory, request=send)
+            c.credentials["bridge_id"] = "fixture"
+            c.ha_token = "synthetic"
+            c.sync()
+            c.stream_sync()
+            c.cloud("poll")
+            c.ha("services/light/turn_on", {"entity_id": "light.demo"})
+            self.assertEqual(calls, ["states", "sync", "sync", "poll", "turn_on"])
+            self.assertIsNone(c._lease)
+
+    def test_enabled_build_requires_matching_pairing_for_configuration(self):
+        from setup_server import SetupManager
+        from bridge import atomic_json
+        from unittest.mock import Mock
+
+        with tempfile.TemporaryDirectory() as directory, patch("bridge.SERVICE_WINDOWS_ENABLED", True):
+            request = Mock(return_value={})
+            manager = SetupManager(directory, str(Path(directory) / "options.json"), request=request)
+            self.addCleanup(manager.stopped.set)
+            atomic_json(manager.credentials, {"bridge_id": "test-bridge", "token": "c" * 64})
+            manager.configuration_once()
+            request.assert_not_called()
+            c = Connector({}, directory, request=request)
+            manager.connector = c
+            c.credentials["bridge_id"] = "other"
+            manager.configuration_once()
+            request.assert_not_called()
+            c.credentials["bridge_id"] = "test-bridge"
+            c._window_request = Mock(return_value={"permitted": False})
+            with self.assertRaises(BridgeError):
+                manager.configuration_once()
+            c._window_request.assert_called_once_with("test-bridge")
+            request.assert_not_called()

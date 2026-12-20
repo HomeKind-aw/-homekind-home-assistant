@@ -244,8 +244,9 @@ class CameraRelay(threading.Thread):
                     # Camera failures never stop sensor uploads or home commands.
                     self.close_sessions()
                     self.sessions.clear()
-                    with self.lock:
-                        self.outgoing.clear()
+                    if self.connector.service_windows_enabled:
+                        with self.lock:
+                            self.outgoing.clear()
                     logging.warning("Belmelo live view is waiting for its camera connection.")
                 self.stopped.wait(1 if self.sessions or self.outgoing else 8)
         finally:
