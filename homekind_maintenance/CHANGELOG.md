@@ -1,3 +1,9 @@
+## 0.2.10 · 21 December 2026
+
+- Support separately approved connector updates during a home's confirmed maintenance window. Installing this Companion keeps existing choices and does not enrol the household.
+- Recheck the approved version, local permissions, saved schedule and home readiness before backup and installation. Verify the running version after installation.
+- Keep the existing pairing, Home Assistant update controls and manual recovery options. A lost update response cannot trigger another installation.
+
 ## 0.2.9
 
 Recover a missing full-backup reference by matching the maintenance operation before retrying an approved Core update.

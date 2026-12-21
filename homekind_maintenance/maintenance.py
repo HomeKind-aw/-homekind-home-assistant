@@ -214,8 +214,51 @@ class Companion:
         states = {'backup': 'backing_up', 'backup_done': 'backing_up', 'update': 'updating', 'restore': 'restoring', 'verify': 'verifying'}
         return {'id': record['id'], 'state': states.get(phase, phase if phase in ('healthy', 'recovered', 'failed', 'unknown') else 'unknown'), **({'backup_id': record['backup_id']} if record.get('backup_id') else {})}
 
+    def scheduled_check(self, record, *, reserve=False):
+        if 'window_revision' not in record:
+            return
+        try:
+            if not reserve:
+                self.window_runtime.connector_window(record)
+            current = self.discover()
+            self.check_info(current, record['before_version'], record['target_version'])
+            options = self.options()
+            if (current.get('version_pending') or options.get('allow_updates') is not True
+                    or options.get('allow_system_updates') is not True):
+                raise MaintenanceError('Check the local maintenance status.')
+            if reserve:
+                self.window_runtime.connector_window(record, reserve=True)
+        except (AttributeError, KeyError, ValueError, OSError, TypeError) as error:
+            raise MaintenanceError('The approved window could not be checked.') from error
+
+    def settle_window(self, record):
+        if not record or 'window_management' not in record or record['phase'] not in ('healthy','failed','unknown'):
+            return
+        runtime = self.window_runtime
+        if runtime.local()['management_id'] != record['window_management']:
+            return
+        journal = runtime.journal
+        current = journal.read()
+        inflight = current.get('inflight') if current else None
+        if not inflight or inflight['operation_id'] != record['id'] or inflight['phase'] != 'reserved':
+            return
+        if record['phase'] == 'failed':
+            journal.cancel_before_update(record['id'])
+        else:
+            journal.finish(record['id'], verified=record['phase'] == 'healthy')
+
+    def clearance(self, record, operation):
+        proof = {'id': record['id']}
+        if 'window_revision' in record:
+            proof['window_revision'] = record['window_revision']
+        response = self.cloud(operation, proof)
+        if 'window_revision' in record and any(response.get(k) != record[k] for k in
+                ('id', 'operation', 'before_version', 'target_version', 'window_revision')):
+            return False
+        return response.get('authorised') is True
+
     def accept(self, command, info):
-        if not isinstance(command, dict) or set(command) - {'id', 'operation', 'target_version', 'before_version', 'backup_id', 'recovery_of', 'authorised'}:
+        if not isinstance(command, dict) or set(command) - {'id', 'operation', 'target_version', 'before_version', 'backup_id', 'recovery_of', 'authorised', 'window_revision'}:
             raise MaintenanceError('Unsupported maintenance command.')
         ident = command.get('id')
         if not isinstance(ident, str) or str(uuid.UUID(ident)) != ident or command.get('operation') not in ('update', 'recover') or not VERSION.fullmatch(str(command.get('target_version'))) or not VERSION.fullmatch(str(command.get('before_version'))):
@@ -231,6 +274,13 @@ class Companion:
             self.valid_backup(previous['backup_id'], previous)
         record = {key: command[key] for key in ('id', 'operation', 'target_version', 'before_version')}
         record.update(phase='authorizing', created_at=self.clock())
+        if 'window_revision' in command:
+            if (previous or type(command['window_revision']) is not int or not 1 <= command['window_revision'] <= 2147483647
+                    or any(command.get(k) is not None for k in ('backup_id','recovery_of'))
+                    or tuple(map(int, record['target_version'].split('.'))) <= tuple(map(int, record['before_version'].split('.')))):
+                raise MaintenanceError('Use a new, approved connector version.')
+            record['window_revision'] = command['window_revision']
+            self.scheduled_check(record, reserve=True)
         if previous:
             record.update(backup_id=previous['backup_id'], backup_operation=previous['id'], password=previous['password'])
         else:
@@ -238,8 +288,7 @@ class Companion:
         self.data['records'][ident] = record
         self.data['active'] = ident
         self.save()
-        auth = self.cloud('authorize', {'id': ident})
-        if auth.get('authorised') is not True:
+        if not self.clearance(record, 'authorize'):
             record['phase'] = 'failed'
             self.save()
             return
@@ -247,6 +296,12 @@ class Companion:
             record['phase'] = 'backup_done'
             self.save()
         else:
+            try:
+                self.scheduled_check(record)
+            except MaintenanceError:
+                record['phase'] = 'failed'
+                self.save()
+                return
             self.post_once(record, 'backup', '/backups/new/partial', {'name': 'Belmelo connector '+command['before_version'], 'addons': [self.target], 'folders': [], 'homeassistant': False, 'location': '.local', 'password': record['password'], 'background': True, 'extra': {'homekind_operation': ident, 'homekind_target': self.target}})
 
     def advance(self, info, locally_enabled):
@@ -285,8 +340,8 @@ class Companion:
             source = self.data['records'].get(record.get('backup_operation'), record)
             self.valid_backup(record['backup_id'], source)
             self.cloud('report', self.report(current, True))
-            auth = self.cloud('commit', {'id': record['id']})
-            if auth.get('authorised') is not True:
+            self.scheduled_check(record)
+            if not self.clearance(record, 'commit'):
                 record['phase'] = 'failed'
                 self.save()
                 return
@@ -297,12 +352,16 @@ class Companion:
                 self.save()
                 return
             if record['operation'] == 'update':
+                self.scheduled_check(record)
                 self.post_once(record, 'update', '/store/addons/'+self.target+'/update', {'backup': False, 'background': True})
             else:
                 self.post_once(record, 'restore', '/backups/'+record['backup_id']+'/restore/partial', {'addons': [self.target], 'folders': [], 'homeassistant': False, 'location': '.local', 'password': record['password'], 'background': True})
         elif phase == 'verify':
             healthy = info.get('state') == 'started' and info.get('version') == record['target_version']
             if healthy:
+                if not 0 <= self.clock() - record.get('healthy_last', self.clock()) <= 90:
+                    record['healthy_started'] = None
+                record['healthy_last'] = self.clock()
                 record['healthy_started'] = record.get('healthy_started') or self.clock()
                 if self.clock()-record['healthy_started'] >= 60:
                     record['phase'] = 'healthy' if record['operation'] == 'update' else 'recovered'
@@ -331,6 +390,7 @@ class Companion:
             if not hasattr(self, 'window_runtime'):
                 self.window_runtime = WindowRuntime(self)
             connector_job = self.data['records'].get(self.data.get('active'))
+            self.settle_window(connector_job)
             connector_busy = connector_job and connector_job['phase'] not in ('healthy', 'recovered', 'failed', 'unknown')
             self.window_runtime.step(allow_start=not connector_busy)
             system_busy = self.window_runtime.busy()
@@ -343,7 +403,7 @@ class Companion:
         except MaintenanceError:
             record = self.data['records'].get(self.data.get('active'))
             if record and record['phase'] not in ('healthy', 'recovered', 'failed', 'unknown'):
-                record['phase'] = 'unknown' if record['phase'].endswith('_dispatch') or record['phase'] in ('update', 'restore') else 'failed'
+                record['phase'] = 'unknown' if record['phase'].endswith('_dispatch') or record['phase'] in ('update', 'restore','verify') else 'failed'
                 self.save()
         response = self.cloud('report', self.report(info, enabled))
         command = response.get('command')
