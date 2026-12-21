@@ -1,3 +1,7 @@
+## 0.26.7 — 21 December 2026
+
+A verified household manager can check a device in Belmelo and request one connection repair. The connector confirms the affected device locally, refreshes a reading or reloads a supported connection, then looks for fresh reports. No new pairing or setup choices are needed. The repair sends no appliance commands.
+
 ## 0.26.6
 
 After Belle accepts a room light or TV power request, the Green can check its command queue immediately. The connector uses the same device permissions and confirmation checks as other controls.

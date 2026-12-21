@@ -196,6 +196,15 @@ class SetupManager:
             payload["device_diagnostics"] = self.device_diagnostics.prepare(options)
         except Exception:
             pass  # Optional read-only checks never interrupt ordinary features.
+        try:
+            if not hasattr(self, "recovery"):
+                from device_recovery import DeviceRecovery
+                self.recovery = DeviceRecovery(self)
+            report = self.recovery.report(options, credentials)
+            if report:
+                payload["device_recovery"] = report
+        except Exception:
+            pass  # Continue to support homes without recovery.
         current = self.connector
         if bridge.SERVICE_WINDOWS_ENABLED:
             if current is None or current.credentials.get("bridge_id") != credentials["bridge_id"]:
@@ -221,6 +230,11 @@ class SetupManager:
             if saved is not None:
                 atomic_json(self.settings, saved)
                 self.changed.set()
+        try:
+            if "device_recovery" in payload and isinstance(result, dict) and saved is None:
+                self.recovery.accept(result.get("device_recovery"), options, credentials)
+        except Exception:
+            pass  # Never make device readings or settings depend on recovery.
         try:
             if hasattr(self, "device_names") and isinstance(result, dict):
                 self.device_names.accept(result.get("device_names"), options, credentials)
