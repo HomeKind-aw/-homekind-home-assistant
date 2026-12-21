@@ -25,7 +25,7 @@ from control_transport import JsonConnections, HACommands, CommandWake, Transpor
 
 from sensor_journal import Journal, TTL
 
-VERSION = "0.26.6"
+VERSION = "0.26.7"
 # Release switch only. Leave off until the service-window endpoint is verified
 # for all installations. Never infer support from a failed request or a setting.
 SERVICE_WINDOWS_ENABLED = False
