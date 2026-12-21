@@ -1,4 +1,17 @@
-# Belmelo Maintenance Companion 0.2.7
+# Belmelo Maintenance Companion 0.2.10
+
+21 December 2026. A verified owner can opt into approved connector updates in
+**Home → Devices → Device health → Automatic connection checks** on a compatible
+Belmelo service. This requires the local maintenance switches, a confirmed
+household schedule and central approval of the exact connector version. Leave
+the connector's own Home Assistant automatic updates off for this managed path.
+Existing choices are preserved. Turning off the household choice prevents new
+requests. An installation already dispatched may finish.
+
+The Companion checks the window again after preparing a protected backup.
+A missing installation receipt needs review. Do not repeat an uncertain update.
+Installing this Companion does not grant support access, change device settings
+or authorise a particular connector version.
 
 22 November 2026: Core configuration validation now has a bounded five-minute
 timeout. A failed or unconfirmed check still holds installation; authority,

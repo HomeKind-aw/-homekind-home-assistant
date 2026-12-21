@@ -8,7 +8,7 @@ import hashlib
 import re
 import secrets
 from .maintenance import atomic, CLOUD, MaintenanceError
-from .windows import WindowJournal, WindowError
+from .windows import WindowJournal, WindowError, evaluate
 from .window_sync import report, reconcile
 from .update_diagnostics import observe
 
@@ -62,8 +62,11 @@ class WindowRuntime:
                 available = available if isinstance(available, str) and VERSION.fullmatch(available) else None
                 if installed is None:
                     continue
+                connector = (kind == 'connector' and info.get('auto_update') is False
+                             and info.get('state') == 'started' and not info.get('version_pending'))
                 rows.append(dict(id=ident, kind=kind, name=name, installed=installed,
-                                 available=available, can_install=executor_ready and kind in ('core','os'), vendor_managed=False))
+                                 available=available, can_install=executor_ready and (kind in ('core','os') or connector),
+                                 vendor_managed=False))
             except (MaintenanceError, OSError, ValueError):
                 continue
         return rows
@@ -89,8 +92,48 @@ class WindowRuntime:
             executor = SystemUpdater(self.companion, self.journal)
             return executor.job is not None and executor.job['phase'] not in ('healthy', 'cancelled', 'failed')
         except Exception:
-            observe(self.companion, self.journal, executor, reason, None)
             return True  # Retain an unverified operation fence.
+
+    def connector_window(self, record, *, reserve=False):
+        """Confirm a central connector rollout on the separate, journalled lane."""
+        from .system_updates import SystemUpdater
+        c = self.companion
+        local = self.local()
+        journal = self.journal
+        saved = journal.read()
+        if (not local['enabled'] or c.options().get('allow_system_updates') is not True
+                or not saved or record['window_revision'] != saved['policy']['revision']
+                or not reserve and record.get('window_management') != local['management_id']
+                or self.busy()):
+            raise MaintenanceError('Check the saved maintenance choices.')
+        executor = SystemUpdater(c, journal)
+        if not executor.ready():
+            raise MaintenanceError('Wait until the home is ready for maintenance.')
+        response = self.exchange(local, self.inventory(True), True, executor.status(), 'ready')
+        snapshot = {k: saved[k] for k in ('policy', 'paused', 'defer_until')}
+        if (not isinstance(response, dict) or type(response.get('protocol')) is not int
+                or response['protocol'] != 1 or response.get('desired') != snapshot
+                or response.get('authority_current') is not True or response.get('executor_ready') is not True
+                or not executor.ready() or self.local() != local or self.busy()
+                or c.options().get('allow_system_updates') is not True or journal.read() != saved):
+            raise MaintenanceError('The maintenance choice could not be verified.')
+        now = datetime.fromtimestamp(c.clock(), timezone.utc)
+        checks = dict(estimate_seconds=1800 if reserve else 900, locally_enabled=True,
+                      authority_current=True, service_ready=True, active_use=False)
+        if reserve:
+            verdict = journal.reserve(record['id'], now, expected_revision=record['window_revision'], **checks)
+            if verdict['eligible']:
+                record['window_management'] = local['management_id']
+                return
+        else:
+            verdict = evaluate(saved['policy'], now, paused=saved['paused'],
+                defer_until=datetime.fromisoformat(saved['defer_until']) if saved['defer_until'] else None,
+                last_started_at=datetime.fromisoformat(saved['last_started_at']) if saved['last_started_at'] else None,
+                last_occurrence=saved['last_occurrence'], **checks)
+            if verdict['eligible'] and saved['inflight'] == dict(
+                    operation_id=record['id'], phase='reserved', occurrence=verdict['occurrence']['id']):
+                return
+        raise MaintenanceError('The saved update window does not cover this operation.')
 
     def step(self, allow_start=True):
         local = self.local()
