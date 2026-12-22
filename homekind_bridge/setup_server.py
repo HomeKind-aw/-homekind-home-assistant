@@ -107,6 +107,16 @@ class SetupManager:
         result.sort(key=lambda row: (not row["selected"], row["name"].casefold()))
         return result[:4000]
 
+    def staged_home(self, options):
+        # A one-time supervisor handoff is only available in a pristine Home.
+        if (self.settings.exists() or self.credentials.exists() or self.phase == "pairing_required"
+                or options.get("entity_ids") or not options.get("read_only")
+                or options.get("managed_settings") or options.get("live_camera_entity_ids")
+                or options.get("media_control_entity_ids")):
+            return None
+        return re.fullmatch(r"BC1\.([a-f0-9]{64})\.([a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})",
+                            str(options.get("pairing_code", "")))
+
     def configure(self, data):
         if not isinstance(data, dict) or set(data) - {"pairing_code", "entity_ids", "read_only", "live_camera_entity_ids", "media_control_entity_ids", "managed_settings"}:
             raise SetupError("Check the pairing code and selected sensors.")
@@ -138,6 +148,9 @@ class SetupManager:
             raise SetupError("Paste the complete pairing code from Belmelo.")
         if not entities and not self.paired() and not data.get("managed_settings", previous.get("managed_settings", False)):
             raise SetupError("Choose at least one sensor to start your home connection.")
+        staged = self.staged_home(previous) if not pairing else None
+        if staged:
+            pairing = staged[1]
         if not pairing and (not self.paired() or self.phase == "pairing_required"):
             raise SetupError("Create a pairing code in Belmelo, then paste it here.")
         with self.lock:
@@ -149,6 +162,12 @@ class SetupManager:
             if local_change:
                 saved.update(management_id=secrets.token_hex(16) if saved["managed_settings"] else "", applied_revision=0)
             saved = managed_settings.normalise(saved)
+            if staged:
+                if not self.staged_home(previous):
+                    raise SetupError("Reload the current setup before connecting.")
+                # Home alone generates and holds its own persistent credential.
+                atomic_json(self.credentials, {"installation_id": staged[2], "token": secrets.token_hex(32),
+                                               "enrol_pending": pairing})
             atomic_json(self.settings, saved)
             self.phase = "starting"
             self.message = "Settings saved. Connecting your selected sensors…"
@@ -161,7 +180,7 @@ class SetupManager:
             connected = bool(c and c.stream_connected)
             phase = "waiting" if self.phase == "connected" and not connected else self.phase
             message = "Waiting for a fresh Home Assistant connection." if phase != self.phase else self.message
-            return {"phase": phase, "message": message, "paired": self.paired(), "button_inputs": list(c.button_status.values()) if c else [], "home_assistant_connected": connected, "last_cloud_at": self.last_cloud_at, "selected_count": len(self.options().get("entity_ids", [])), "read_only": self.options()["read_only"], "live_camera_entity_ids": self.options().get("live_camera_entity_ids", []), "media_control_entity_ids": self.options().get("media_control_entity_ids", []), "managed_settings": self.options().get("managed_settings", False), "applied_revision": self.options().get("applied_revision", 0)}
+            return {"phase": phase, "message": message, "paired": self.paired(), "home_staged": bool(self.staged_home(self.options())), "button_inputs": list(c.button_status.values()) if c else [], "home_assistant_connected": connected, "last_cloud_at": self.last_cloud_at, "selected_count": len(self.options().get("entity_ids", [])), "read_only": self.options()["read_only"], "live_camera_entity_ids": self.options().get("live_camera_entity_ids", []), "media_control_entity_ids": self.options().get("media_control_entity_ids", []), "managed_settings": self.options().get("managed_settings", False), "applied_revision": self.options().get("applied_revision", 0)}
 
     def configuration_once(self):
         with self.lock:

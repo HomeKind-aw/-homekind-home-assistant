@@ -1,15 +1,16 @@
 """The only inbound operation is exchanging a one-use ticket at the household broker."""
+from hashlib import sha256
 import http.client
 import json
 import os
 from pathlib import Path
 import re
-import signal
-import subprocess
 import time
-from http.server import BaseHTTPRequestHandler, HTTPServer
 
-from local_home import LocalHome, remaining, seconds
+if __package__:
+    from .local_home import remaining, seconds
+else:  # The offline cross-component simulator imports this file directly.
+    from local_home import remaining, seconds
 
 OPTIONS = Path("/data/options.json")
 RECEIPT = Path("/data/last_airtouch_reload")
@@ -20,13 +21,37 @@ FIELDS = {"project_ref": r"[a-z]{20}", "household_id": UUID, "pairing_key": HEX,
           "tunnel_token": r"[a-zA-Z0-9_+=/-]{60,2048}", "airtouch_entry_id": r"[a-zA-Z0-9_-]{0,64}"}
 
 
-def options():
-    cfg = json.loads(OPTIONS.read_text())
+def options(*, enrol=False):
+    from homekind_maintenance.maintenance import CLOUD, atomic, PAIR
+    ref = CLOUD.split("://")[1].split(".")[0]
+    full = json.loads(OPTIONS.read_text())
+    cfg = full.get("support")
+    if not isinstance(cfg, dict) or cfg.get("project_ref") not in (None, "", ref):
+        raise ValueError()
+    cfg["project_ref"] = ref
     if (cfg.get("enabled") is not True or type(cfg["allow_airtouch_reload"]) is not bool
             or set(cfg) != set(FIELDS) | {"enabled", "allow_airtouch_reload"}
             or any(not re.fullmatch(pattern, cfg[name]) for name, pattern in FIELDS.items())
             or (cfg["allow_airtouch_reload"] and not cfg["airtouch_entry_id"])):
         raise ValueError()
+    # Bind support to an already paired local Care instance. Any re-pair,
+    # even to the same link ID, requires a fresh local support key.
+    directory = OPTIONS.parent / "homekind-maintenance"
+    saved = json.loads((directory / "maintenance.json").read_text())
+    code = full.get("pairing_code", "").strip()
+    match = PAIR.fullmatch(code)
+    if (not match or saved.get("pairing_hash") != sha256(code.encode()).hexdigest()
+            or saved.get("credential", {}).get("id") != match[1]):
+        raise ValueError()
+    binding = directory / "remote-support-binding.json"
+    identity = sha256((match[1] + saved["pairing_hash"] + cfg["household_id"]).encode()).hexdigest()
+    fingerprint = sha256(cfg["pairing_key"].encode()).hexdigest()
+    expected = {"identity": identity, "support_key_hash": fingerprint}
+    prior = json.loads(binding.read_text()) if binding.exists() else None
+    if prior != expected:
+        if not enrol or prior is not None and prior["support_key_hash"] == fingerprint:
+            raise ValueError()
+        atomic(binding, expected)
     return cfg
 
 
@@ -46,6 +71,23 @@ def rpc(cfg, method, **fields):
         return json.loads(body)
     finally:
         c.close()
+
+
+def maintenance_idle():
+    # Leave an in-flight backup, update or ambiguous recovery undisturbed.
+    directory = OPTIONS.parent / "homekind-maintenance"
+    journal = directory / "maintenance.json"
+    system = directory / "system-update.json"
+    try:
+        if journal.exists():
+            record = json.loads(journal.read_text())
+            if record.get("active") and record["records"][record["active"]]["phase"] not in (
+                    "healthy", "recovered", "failed"):
+                return False
+        return not system.exists() or json.loads(system.read_text())["phase"] in (
+            "healthy", "failed", "cancelled")
+    except (KeyError, OSError, TypeError, ValueError, AttributeError):
+        return False
 
 
 def before_dispatch():
@@ -107,9 +149,9 @@ def handle(home, cfg, ticket):
                 outcome = "ok"
         elif (cfg["allow_airtouch_reload"] and local_id and snap and snap.safe
               and snap.entry == local_id and remaining(deadline) > 5
-              and time.monotonic() - start < 6 and before_dispatch()):
+              and time.monotonic() - start < 6 and maintenance_idle() and before_dispatch()):
             since = time.time()
-            if expires > since and options() == cfg:
+            if expires > since and options() == cfg and maintenance_idle():
                 outcome = "unknown"
                 home.reload(local_id, min(deadline, time.monotonic() + 8))
                 snap = verified(home, snap, since, deadline)
@@ -127,97 +169,3 @@ def handle(home, cfg, ticket):
     return dict(request_id=request_id, action=action, outcome=outcome,
                 zones_available=snap.available if snap else None,
                 zones_total=len(snap.zones) if snap else None, **versions)
-
-
-def unique(pairs):
-    result = dict(pairs)
-    if len(result) != len(pairs):
-        raise ValueError()
-    return result
-
-
-class Handler(BaseHTTPRequestHandler):
-    timeout = 3
-
-    def log_message(self, *args):
-        pass
-
-    def reply(self, status, body):
-        self.close_connection = True
-        data = json.dumps(body, separators=(",", ":")).encode()
-        self.send_response_only(status)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("Connection", "close")
-        self.end_headers()
-        self.wfile.write(data)
-
-    def send_error(self, code, *args):
-        self.reply(code, {"error": "unavailable"})
-
-    def do_POST(self):
-        if self.path != "/v1/support":
-            return self.send_error(404)
-        try:
-            if ("Transfer-Encoding" in self.headers or len(self.headers.get_all("Content-Length", [])) != 1
-                    or self.headers.get_content_type() != "application/json"
-                    or not 1 <= int(self.headers["Content-Length"]) <= 160):
-                raise ValueError()
-            data = json.loads(self.rfile.read(int(self.headers["Content-Length"])), object_pairs_hook=unique)
-            if set(data) != {"ticket"} or not re.fullmatch(HEX, data["ticket"]):
-                raise ValueError()
-        except Exception:
-            return self.send_error(400)
-        try:
-            result = handle(self.server.home, self.server.cfg, data["ticket"])
-        except Exception:
-            return self.send_error(403)
-        self.reply(200, result)
-
-
-class Server(HTTPServer):
-    def handle_error(self, *args):
-        pass  # Never print bodies, options or exception details.
-
-
-def tunnel(token):
-    return subprocess.Popen(
-        ["/usr/local/bin/cloudflared", "tunnel", "--no-autoupdate", "--metrics", "127.0.0.1:0", "run"],
-        env={"TUNNEL_TOKEN": token, "HOME": "/nonexistent"}, cwd="/",
-        user=65534, group=65534, extra_groups=[], close_fds=True,
-        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-
-
-def terminate(*args):
-    raise SystemExit()
-
-
-def main():
-    signal.signal(signal.SIGTERM, terminate)
-    cfg = options()
-    os.chmod(OPTIONS.parent, 0o700)
-    os.chmod(OPTIONS, 0o600)
-    with Server(("127.0.0.1", 8099), Handler) as server:
-        server.home, server.cfg = LocalHome(os.environ["SUPERVISOR_TOKEN"]), cfg
-        server.timeout = 1
-        child = tunnel(cfg["tunnel_token"])
-        try:
-            while child.poll() is None and options() == cfg:
-                server.handle_request()
-        finally:
-            if child.poll() is None:
-                child.terminate()
-                try:
-                    child.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    child.kill()
-                    child.wait()
-
-
-if __name__ == "__main__":
-    try:
-        main()
-    except Exception:
-        print("Support is unavailable. Check local enrolment and restart the app.")
-        raise SystemExit(1) from None

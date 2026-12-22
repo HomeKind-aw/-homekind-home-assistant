@@ -1,3 +1,7 @@
+## 0.26.8 — 22 December 2026
+
+Belmelo Home keeps the same installation, saved devices and local permissions. First-time installers can start from Belmelo Care and complete the device choices here. Home can still run independently.
+
 ## 0.26.7 — 21 December 2026
 
 A verified household manager can check a device in Belmelo and request one connection repair. The connector confirms the affected device locally, refreshes a reading or reloads a supported connection, then looks for fresh reports. No new pairing or setup choices are needed. The repair sends no appliance commands.

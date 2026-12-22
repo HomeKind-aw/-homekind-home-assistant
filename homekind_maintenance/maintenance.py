@@ -117,8 +117,10 @@ class Companion:
     def connect_setup(self, code, allow_maintenance):
         """An explicit, local Ingress action. Never dispatch an update here."""
         code = str(code).strip()
+        from . import pairing
+        combined = code.startswith('BC1.') or code == pairing.FINISH
         match = PAIR.fullmatch(code)
-        if not match or not re.fullmatch(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', match[1]):
+        if not combined and (not match or not re.fullmatch(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', match[1])):
             raise MaintenanceError('Paste the complete maintenance code from Belmelo.')
         if allow_maintenance is not True:
             raise MaintenanceError('Choose Allow managed updates and backups to connect.')
@@ -133,6 +135,13 @@ class Companion:
             if system_job and system_job['phase'] not in ('healthy', 'failed', 'cancelled'):
                 raise MaintenanceError('Finish or review the current system update before reconnecting.')
             info = self.discover()
+            if combined:
+                if code != pairing.FINISH:
+                    return pairing.stage(self, code, info)
+                code = pairing.finish(self, info)
+                match = PAIR.fullmatch(code)
+                if not match:
+                    raise MaintenanceError('Check your connection in Belmelo.')
             # Validate the expiring code without replacing a working local credential.
             # ready=false prevents this handshake from offering an update executor.
             report = self.report(info, False)
@@ -141,6 +150,10 @@ class Companion:
                 {'bridge_id': match[1], 'operation': 'report', 'payload': report}, timeout=8)
             if not isinstance(response, dict):
                 raise MaintenanceError('The connection was not confirmed. Create a fresh code in Belmelo.')
+            if combined:
+                pairing.fresh(self)
+                if not pairing.waiting(self):
+                    raise MaintenanceError('Check the current connection in Belmelo.')
             choices = {**self.options(), 'pairing_code': code,
                        'allow_updates': True, 'allow_system_updates': True}
             # Save the same choices in Supervisor so they survive a restart and
@@ -148,6 +161,7 @@ class Companion:
             self.supervisor('/addons/self/options', {'options': choices, 'boot': 'auto'}, timeout=8)
             atomic(self.options_path, choices)
             self.enrol(choices)
+            self._combined = None
             self.last_report_at, self.last_report_id = self.clock(), match[1]
         finally:
             self.lock.release()

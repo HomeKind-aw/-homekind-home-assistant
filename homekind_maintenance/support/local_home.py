@@ -106,11 +106,11 @@ class LocalHome:
             info = self.request("/info", until)["data"]
             result["core_version"] = version(info.get("homeassistant"))
             own = self.request("/addons/self/info", until)["data"]
-            repo = re.fullmatch(r"([a-f0-9]{8})_belmelo_support", own["slug"])[1]
-            for app in self.request("/supervisor/info", until)["data"].get("addons", []):
-                for name, slug in (("connector", "homekind_bridge"), ("companion", "homekind_maintenance")):
-                    if app.get("slug") == repo + "_" + slug:
-                        result[name + "_version"] = version(app.get("version"))
+            repo = re.fullmatch(r"([a-f0-9]{8})_homekind_maintenance", own["slug"])[1]
+            result["companion_version"] = version(own.get("version"))
+            for app in self.request("/addons", until)["data"].get("addons", []):
+                if app.get("slug") == repo + "_homekind_bridge":
+                    result["connector_version"] = version(app.get("version"))
         except Exception:
             pass
         return result

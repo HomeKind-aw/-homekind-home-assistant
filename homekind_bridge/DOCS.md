@@ -1,12 +1,14 @@
-# Belmelo Home Connector 0.9.0
+# Belmelo Home 0.26.8
+
+If you started a new home in Belmelo Care, confirm your device selection here and return to Care to finish. Existing homes use **Update** and keep their settings.
 
 ## When household readings stop updating
 
 Support guidance updated 3 December 2026.
 
-Open **Belmelo → Settings → Connections → Home Assistant** and check the time of the last reading. If the Maintenance Companion is checking in but every household reading is old, the Green can still reach Belmelo. The Connector and Companion report independently.
+Open **Belmelo → Settings → Connections → Home Assistant** and check the time of the last reading. If Belmelo Care is checking in but every household reading is old, the Green can still reach Belmelo. The Connector and Companion report independently.
 
-1. Open **Home Assistant → Settings → Apps → Belmelo Home Connector**. Select **Restart**, or **Start** if the Connector has stopped. Keep the existing pairing and device selections.
+1. Open **Home Assistant → Settings → Apps → Belmelo Home**. Select **Restart**, or **Start** if the Connector has stopped. Keep the existing pairing and device selections.
 2. In Belmelo, check that the connection time advances twice and that a selected sensor reports a fresh observation. If the values look unchanged, compare the timestamps. A gap in history remains a gap until recorded observations have been recovered.
 3. If readings still look old, give support the time of the last reading and the status shown in the Connector’s **Open Web UI**. Keep pairing codes and credentials private.
 
@@ -45,7 +47,7 @@ For current weather, select your `weather` source in the connector Web UI and sa
 
 1. Open Home Assistant using an administrator account.
 2. Open **Settings → Apps → App store → ⋮ → Repositories** and add the URL of this GitHub repository. Earlier Home Assistant versions call Apps **Add-ons**. Belmelo's **Settings → Devices → Connect Home Assistant** screen will show the repository link once it has been published.
-3. Install **Belmelo Home Connector**, enable **Start on boot**, and start it. The first installation builds the pinned container on your Green and needs internet. No pairing code is needed to start the setup screen.
+3. Install **Belmelo Home**, enable **Start on boot**, and start it. The first installation builds the pinned container on your Green and needs internet. No pairing code is needed to start the setup screen.
 4. Tap **Open Web UI**. Leave this screen ready on your phone.
 5. Open your Belmelo household, then **Settings → Devices → Connect Home Assistant → Create pairing code**. Copy the fresh code; it lasts 10 minutes.
 6. Return to the Belmelo Web UI inside Home Assistant. Paste the code, tick your intended sensors or device states, then tap **Connect household**. No file copying, terminal command or Home Assistant password is needed for this route.
@@ -131,7 +133,7 @@ Update the connector, restart it, and open its Web UI. Select your media players
 
 ## Cameras, doorbells and personal health (0.7.0)
 
-Update the Belmelo Home Connector to **0.7.0**, restart it, then open its Web UI. Existing pairing, selected entities and light/plug control choices stay in place. Select your cameras, doorbell entities and supported personal sensors, save, then add the found devices under **Belmelo → Settings → Devices**.
+Update the Belmelo Home to **0.7.0**, restart it, then open its Web UI. Existing pairing, selected entities and light/plug control choices stay in place. Select your cameras, doorbell entities and supported personal sensors, save, then add the found devices under **Belmelo → Settings → Devices**.
 
 - **Cameras:** small status readings such as Ready, Streaming, Recording or Off. Images, video, camera access tokens and stream URLs stay in Home Assistant. Live video is not relayed by this connector.
 - **Doorbells:** supported `event` entities and binary doorbell sensors show their ring state. New rings can appear as “Front doorbell rang” in recorded home activity. The initial snapshot, an old event timestamp and repeated heartbeats do not create new ring events. Doorbell updates do not generate a notification for every reading.

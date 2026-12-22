@@ -1,6 +1,6 @@
-name: Belmelo Maintenance Companion
-description: Installer-enabled, scheduled approved Home Assistant updates and connector recovery.
-version: "0.2.10"
+name: Belmelo Care
+description: Scheduled updates, backups, connector recovery and optional household-approved remote support.
+version: "0.3.0"
 slug: homekind_maintenance
 init: false
 startup: application
@@ -12,13 +12,31 @@ homeassistant_api: true
 stage: experimental
 ingress: true
 ingress_port: 8101
-panel_title: Belmelo maintenance
+panel_title: Belmelo Care
 panel_admin: true
 options:
   pairing_code: ""
   allow_updates: false
   allow_system_updates: false
+  support:
+    enabled: false
+    project_ref: ""
+    publishable_key: ""
+    household_id: ""
+    pairing_key: ""
+    tunnel_token: ""
+    airtouch_entry_id: ""
+    allow_airtouch_reload: false
 schema:
   pairing_code: password
   allow_updates: bool
   allow_system_updates: bool
+  support:
+    enabled: bool
+    project_ref: str
+    publishable_key: password
+    household_id: str
+    pairing_key: password
+    tunnel_token: password
+    airtouch_entry_id: str
+    allow_airtouch_reload: bool

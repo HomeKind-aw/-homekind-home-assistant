@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import socket
 import tempfile
 import threading
 import time
@@ -12,17 +13,16 @@ import unittest
 from unittest.mock import patch, Mock
 
 root = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(root / "belmelo_support" if (root / "belmelo_support").exists() else Path("/opt/support")))
-import local_home as local
-import support
-
+sys.path.insert(0, str(root if (root / "homekind_maintenance").exists() else Path("/opt/homekind")))
+from homekind_maintenance.maintenance import CLOUD
+from homekind_maintenance.support import local_home as local, support, listener, broker, launcher
 
 def moment(seconds):
     return (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(seconds=seconds)).isoformat()
 
 
 def example():
-    return {"enabled": True, "project_ref": "a" * 20, "household_id": "01234567-1111-2222-3333-000000000000",
+    return {"enabled": True, "project_ref": CLOUD.split("://")[1].split(".")[0], "household_id": "01234567-1111-2222-3333-000000000000",
             "publishable_key": "sb_publishable_" + "x" * 32, "pairing_key": "e" * 64,
             "tunnel_token": "z" * 128, "allow_airtouch_reload": True, "airtouch_entry_id": "local_entry"}
 
@@ -37,7 +37,13 @@ class Agent(unittest.TestCase):
             change.start()
             self.addCleanup(change.stop)
         self.cfg = example()
+        self.care = self.path / "homekind-maintenance"
+        self.care.mkdir()
+        self.link = "00000000-ffff-0000-0000-000000000000"
+        self.code = self.link + "." + "a" * 64
+        self.write_maintenance()
         self.save()
+        support.options(enrol=True)
         self.ticket = "b" * 64
         self.home = Mock()
         self.home.versions.return_value = dict(core_version="2026.12.2", companion_version=None, connector_version=None)
@@ -51,7 +57,12 @@ class Agent(unittest.TestCase):
         self.addCleanup(self.dispatch.stop)
 
     def save(self):
-        support.OPTIONS.write_text(json.dumps(self.cfg))
+        support.OPTIONS.write_text(json.dumps({"pairing_code": self.code, "support": self.cfg}))
+
+    def write_maintenance(self, **extra):
+        saved = {"pairing_hash": support.sha256(self.code.encode()).hexdigest(),
+                 "credential": {"id": self.link}, **extra}
+        (self.care / "maintenance.json").write_text(json.dumps(saved))
 
     def rpc(self, cfg, method, **args):
         self.assertEqual(cfg, self.cfg)
@@ -149,16 +160,91 @@ class Agent(unittest.TestCase):
         self.assertEqual(self.call("airtouch_reload")["outcome"], "unknown")
 
     def test_tunnel_environment(self):
-        with patch.dict(os.environ, {"SUPERVISOR_TOKEN": "local-only"}), patch("support.subprocess.Popen") as popen:
-            support.tunnel(self.cfg["tunnel_token"])
+        with patch.dict(os.environ, {"SUPERVISOR_TOKEN": "local-only"}), patch.object(broker.subprocess, "Popen") as popen:
+            broker.tunnel(self.cfg["tunnel_token"])
         self.assertNotIn("local-only", str(popen.call_args))
         self.assertNotIn(self.cfg["tunnel_token"], str(popen.call_args.args))
         self.assertNotIn("SUPERVISOR_TOKEN", popen.call_args.kwargs["env"])
         self.assertEqual(popen.call_args.kwargs["user"], 65534)
 
+    def test_existing_upgrade_and_disabled_start_no_children(self):
+        for settings in ({"pairing_code": self.code, "allow_updates": True}, {"support": {"enabled": False}}):
+            with patch.object(launcher.Path, "read_text", return_value=json.dumps(settings)), \
+                    patch.object(launcher.subprocess, "Popen") as spawn:
+                self.assertIsNone(launcher.start_broker())
+                spawn.assert_not_called()
+
+    def test_listener_has_only_ticket_socket_and_no_credentials(self):
+        with patch.dict(os.environ, {"SUPERVISOR_TOKEN": "local-only", "HASSIO_TOKEN": "local-only"}), \
+                patch.object(broker.subprocess, "Popen") as spawn:
+            broker.listener(17)
+        args = spawn.call_args.kwargs
+        self.assertEqual(args["user"], 65533)
+        self.assertEqual(args["group"], 65533)
+        self.assertEqual(args["extra_groups"], [])
+        self.assertTrue(args["close_fds"])
+        self.assertEqual(args["pass_fds"], (17,))
+        self.assertEqual(args["env"], {"HOME": "/nonexistent"})
+        self.assertNotIn("local-only", str(spawn.call_args))
+        with patch.object(listener.os, "geteuid", return_value=0), self.assertRaises(PermissionError):
+            listener.main(-1)
+
+    def test_no_manager_actions_via_ipc(self):
+        for packet in (b"{}", b"restart", b"b"*65, b"b"*63, b"b"*64 + b"\n", b"b"*64+b"{}"):
+            self.assertEqual(broker.dispatch(self.home, self.cfg, packet), b"null")
+        self.mock_rpc.assert_not_called()
+        self.home.reload.assert_not_called()
+
+    def test_repair_requires_distinct_support_key(self):
+        self.code = self.link + "." + "b" * 64
+        self.save()
+        with self.assertRaises(ValueError):
+            support.options(enrol=True)
+        self.write_maintenance()
+        with self.assertRaises(ValueError):
+            support.options(enrol=True)
+        self.cfg["pairing_key"] = "f" * 64
+        self.save()
+        self.assertEqual(support.options(enrol=True), self.cfg)
+        marker=(self.care / "remote-support-binding.json").read_text()
+        for secret in (self.code, self.cfg["pairing_key"], self.cfg["tunnel_token"]):
+            self.assertNotIn(secret, marker)
+
+    def test_project_pinned(self):
+        self.cfg["project_ref"] = "z" * 20
+        self.save()
+        with self.assertRaises(ValueError):
+            support.options(enrol=True)
+
+    def test_no_reload_during_maintenance(self):
+        for phase in ("unknown", "updating"):
+            self.write_maintenance(active="job", records={"job": {"phase": phase}})
+            self.assertEqual(self.call("airtouch_reload")["outcome"], "unavailable")
+        self.write_maintenance()
+        for phase in ("unknown", "backup"):
+            (self.care / "system-update.json").write_text(json.dumps({"phase":phase}))
+            self.assertEqual(self.call("airtouch_reload")["outcome"], "unavailable")
+        self.home.reload.assert_not_called()
+
+    def test_support_failure_does_not_stop_maintenance(self):
+        with patch.object(launcher, "start_broker", side_effect=PermissionError()), \
+                patch.object(launcher.maintenance, "main") as normal, \
+                patch.object(launcher.signal, "signal"):
+            launcher.main()
+        normal.assert_called_once_with()
+
     def test_http_loopback(self):
-        with support.Server(("127.0.0.1", 0), support.Handler) as server:
-            server.home, server.cfg = self.home, self.cfg
+        local_sock, peer = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+        self.addCleanup(local_sock.close)
+        self.addCleanup(peer.close)
+        local_sock.settimeout(3)
+        peer.settimeout(3)
+        def process():
+            local_sock.send(broker.dispatch(self.home, self.cfg, local_sock.recv(65)))
+        helper = threading.Thread(target=process, daemon=True)
+        helper.start()
+        with listener.Server(("127.0.0.1", 0), listener.Handler) as server:
+            server.channel = peer
             worker = threading.Thread(target=server.serve_forever, daemon=True)
             worker.start()
             try:
@@ -180,6 +266,7 @@ class Agent(unittest.TestCase):
                 self.assertEqual(self.mock_rpc.call_count, 2)
             finally:
                 server.shutdown()
+                helper.join(timeout=4)
                 worker.join()
 
 
@@ -232,9 +319,9 @@ class AirTouch(unittest.TestCase):
     def test_versions_own_repo(self):
         home = local.LocalHome("fake")
         home.request = Mock(side_effect=[{"data": {"homeassistant": "2026.12.2"}},
-            {"data": {"slug": "aaaaaaaa_belmelo_support"}},
+            {"data": {"slug": "aaaaaaaa_homekind_maintenance", "version": "0.3.0"}},
             {"data": {"addons": [{"slug": "aaaaaaaa_homekind_bridge", "version": "0.26.7"},
                                  {"slug": "bbbbbbbb_homekind_maintenance", "version": "0.2.10"}]}}])
         versions = home.versions(time.monotonic() + 3)
         self.assertEqual(versions, {"core_version": "2026.12.2", "connector_version": "0.26.7",
-                                    "companion_version": None})
+                                    "companion_version": "0.3.0"})

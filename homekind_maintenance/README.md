@@ -1,4 +1,6 @@
-# Belmelo Maintenance Companion 0.2.10
+# Belmelo Care 0.3.0
+
+22 December 2026. Update Maintenance Companion in place. For a new Home and Care installation, follow the [joint setup](../README.md). See [optional support](DOCS.md) for local enrolment and the restricted support process. Existing homes keep their settings.
 
 21 December 2026. A verified owner can opt into approved connector updates in
 **Home → Devices → Device health → Automatic connection checks** on a compatible
@@ -22,7 +24,7 @@ response without including configuration, media or credentials.
 
 21 November 2026. Audio playback no longer prevents an approved overnight update, including Home Assistant audio and unknown sources. Home Assistant audio or announcements may pause while the system restarts. Running Home Assistant scripts still hold installation. The local Update check identifies running scripts and retains recent reasons without querying media players or sources. Existing pairing, saved times, local opt-out, central release clearance and recovery fences are preserved.
 
-## One-time setup on your phone
+## Adding Care to an already connected home
 
 Install or update this app to the latest available version from the existing Belmelo repository, then start it and select **Open Web UI**. This page now includes the pairing form; the Configuration tab is not needed.
 
@@ -32,7 +34,7 @@ Existing local choices remain in place on an ordinary upgrade; the new form neve
 
 In Belmelo open **Settings → Connections → Updates & backups**, choose an update window and wait for the home's acknowledgement. The overnight period is 2–5 am in the household's timezone. Choose days, custom hours, pause or defer. Belmelo staff review exact Core/OS versions centrally in **Support → Releases**, first clearing selected pilot homes and later reviewing their actual results before customer clearance. A household schedule does not approve a release. Firmware and other apps retain their installer/vendor process.
 
-An existing paired home only needs **Home Assistant → Settings → Apps → Belmelo Maintenance Companion → Update**. No new pairing code or repeated schedule save is required. The new readiness report appears automatically after the upgraded Companion checks in. A missed earlier window is not replayed during the day.
+An existing paired home only needs **Home Assistant → Settings → Apps → Belmelo Care → Update**. No new pairing code or repeated schedule save is required. The new readiness report appears automatically after the upgraded Companion checks in. A missed earlier window is not replayed during the day.
 
 ## Update and recovery
 
