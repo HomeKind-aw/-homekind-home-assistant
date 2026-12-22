@@ -1,3 +1,7 @@
+## 0.3.1 pilot · 22 December 2026
+
+Install this pilot update manually after a backup. Care can check backup evidence, repairs, app updates and private support readiness locally. Household administrators can enable watchdogs and resolve conflicting Home update settings. Support stays optional. Existing schedules and permissions carry over.
+
 ## 0.3.0 — 22 December 2026
 
 Belmelo Care upgrades Maintenance Companion in place. It keeps existing update choices, enrolment and recovery records. The optional support service starts switched off. Once set up, owners can grant a named technician up to 30 minutes to check the hub or try a permitted AirTouch reconnect. No separate Remote Support installation is needed.

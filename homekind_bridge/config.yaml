@@ -1,6 +1,9 @@
 name: Belmelo Home
 description: Home devices, sensors, curtains, fans and climate, with approved controls and personal sharing.
-version: "0.26.8"
+version: "0.27.0"
+breaking_versions: ["0.27.0"]
+watchdog: "http://[HOST]:8099/watchdog"
+image: ghcr.io/homekind-aw/belmelo-home
 slug: homekind_bridge
 init: false
 startup: application

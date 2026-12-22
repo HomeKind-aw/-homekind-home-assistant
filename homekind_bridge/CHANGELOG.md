@@ -1,3 +1,7 @@
+## 0.27.0 pilot · 22 December 2026
+
+Install this pilot update manually after a backup. Home shows local report times and Zigbee availability for selected devices. Restored readings wait for confirmation. An optional watchdog checks local work, including while the internet is unavailable. Existing pairings and device choices carry over.
+
 ## 0.26.8 — 22 December 2026
 
 Belmelo Home keeps the same installation, saved devices and local permissions. First-time installers can start from Belmelo Care and complete the device choices here. Home can still run independently.
