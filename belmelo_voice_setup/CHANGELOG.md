@@ -1,6 +1,6 @@
 ## 0.5.1 pilot
 
-The existing Voice app gains a local two-minute wake check and a watchdog for the voice service. Wake counts clear automatically. The bundled 0.5.0 integration and saved microphone settings stay unchanged.
+Install this pilot update manually after a backup. The existing Voice app gains a local two-minute wake check and a watchdog for the voice service. Wake counts clear automatically. The bundled 0.5.0 integration and saved microphone settings stay unchanged.
 
 ## 0.5.0 pilot
 

@@ -1,6 +1,9 @@
 name: Belmelo Care
 description: Scheduled updates, backups, connector recovery and optional household-approved remote support.
-version: "0.3.0"
+version: "0.3.1"
+breaking_versions: ["0.3.1"]
+watchdog: "http://[HOST]:8101/watchdog"
+image: ghcr.io/homekind-aw/belmelo-care
 slug: homekind_maintenance
 init: false
 startup: application

@@ -6,9 +6,13 @@ Install **Belmelo Home** and **Belmelo Care**. Add **Belmelo Voice** only for ho
 
 | App | Purpose | Existing installation |
 | --- | --- | --- |
-| Belmelo Home 0.26.8 | Readings, approved controls and device setup | Update Home Connector in place |
-| Belmelo Care 0.3.0 | Scheduled maintenance, recovery and optional remote support | Update Maintenance Companion in place |
-| Belmelo Voice 0.5.0 | Optional Hey Belle voice service | Keep the combined Voice setup app |
+| Belmelo Home 0.27.0 | Readings, approved controls and device setup | Update Home Connector in place |
+| Belmelo Care 0.3.1 | Scheduled maintenance, recovery and optional remote support | Update Maintenance Companion in place |
+| Belmelo Voice 0.5.1 | Optional Hey Belle voice service | Keep the combined Voice setup app |
+
+## Before updating the pilot
+
+These three pilot versions require a manual update in Home Assistant so the installer can check Home, Care and the chosen microphones at the home. Existing automatic update preferences stay in place. Save an [encrypted backup to another device](homekind_maintenance/BACKUPS.md) first. Check [Care’s system report and recovery options](homekind_maintenance/DOCS.md), [device signals](homekind_bridge/DOCS.md) and [Hey Belle](belmelo_voice_setup/README.md) after updating. These are prebuilt images. Using the new features still depends on local setup and a physical check. The [lighting routines](local_routines/README.md) are optional and require local device selection.
 
 ## Existing homes
 
