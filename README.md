@@ -1,6 +1,40 @@
-# HomeKind Home Connector 0.17.0
+# Belmelo for Home Assistant
 
-An installable Home Assistant app for the HomeKind pilot. Setup opens inside Home Assistant on your phone: paste a pairing code, enable HomeKind management with the resident and connect. Add supported devices in HomeKind. It reuses the existing HomeKind bridge service and runs on your Green.
+22 December 2026 · Green pilot
+
+Install **Belmelo Home** and **Belmelo Care**. Add **Belmelo Voice** only for households that choose it. Each app keeps its original Home Assistant identifier.
+
+| App | Purpose | Existing installation |
+| --- | --- | --- |
+| Belmelo Home 0.26.8 | Readings, approved controls and device setup | Update Home Connector in place |
+| Belmelo Care 0.3.0 | Scheduled maintenance, recovery and optional remote support | Update Maintenance Companion in place |
+| Belmelo Voice 0.5.0 | Optional Hey Belle voice service | Keep the combined Voice setup app |
+
+## Existing homes
+
+1. Update the existing Maintenance Companion to **Belmelo Care** and Home Connector to **Belmelo Home** in Home Assistant → Settings → Apps. Wait for each app to start and report its version before proceeding. Preserve the existing repository and app data. Leave existing pairings and approved settings in place.
+2. Confirm your saved window, update choices and device selection in Belmelo. Check live readings and a permitted control with the resident. Existing approval and backup requirements still apply. No unattended update, restart or support access is scheduled by these instructions.
+3. The separate Remote Support pilot has been retired from new installations. If previously commissioned, stop that app, disable its enrolment and rotate credentials before setting up [support in Care](homekind_maintenance/DOCS.md). Keep just one support tunnel for the home. The earlier Voice Support preview is archived. An existing preview needs a planned switch to [Belmelo Voice](belmelo_voice_setup/README.md) with a local microphone check. Do not run both voice services.
+
+## Set up a new home
+
+1. In Home Assistant → Settings → Apps → App store → Repositories, add `https://github.com/HomeKind-aw/-homekind-home-assistant` once. Use the same repository on the same Green for both apps.
+2. Install **Belmelo Home** and leave it stopped. Install and start **Belmelo Care**. Open Care’s Web UI.
+3. In the household’s Belmelo home connection setup, the verified owner can choose managed backups and approved updates. Create one **Home and Care** code. Paste it once in Care and confirm the choice there. Keep this code private.
+4. When prompted, start Home and open its Web UI. Select the agreed devices and confirm the connection. Return to Care and choose **Finish setup** before the ten-minute invitation expires. Each app creates its own credential.
+5. Check both connections in Belmelo. Choose an update window and confirm the home acknowledges it. Check the first live readings. Remote support stays off. No External URL is required.
+
+For Home only, use **Set up Home only**, enter its code in Home and confirm the selection. If the combined flow is interrupted after Home connects, keep Home paired and use the existing separate maintenance setup in Care. Never reset a working connection to retry joint setup.
+
+## Technical checks
+
+Home runs independently of Care. A stopped Home app leaves Care available for permitted maintenance. A stopped Care app suspends both maintenance and remote support. The support listener and tunnel run in separate unprivileged processes inside Care, with no manager credentials. The fixed local task handler enforces session checks before sending an action and before returning results. The processes share a container and a restart boundary.
+
+Run `python3 -m unittest discover -s tests -p 'test_*.py'` and the container builds on ARM64 and AMD64. Physical commissioning, an approved update with backup, an interruption and live AirTouch readings must be checked on the Green separately.
+
+## Earlier connector release notes
+
+The following sections describe previous releases. Use the current installation steps above.
 
 ## Wider device support (0.16.1)
 
@@ -24,28 +58,6 @@ After an installer updates this same connector and the home is enrolled in **Man
 Setup requires a current verified account with both home-connection administration and whole-home device-setup access. Requests expire after five minutes or the requesting sign-in's expiry. Cancelling, changing local settings, replacing the connector or losing permission stops further setup; the radio also has its own short timer. An interrupted or expired addition is paused, and a rejected completion rolls back only its newly appended local selections when the connector next checks in. Closing a confirmed addition leaves its acknowledgement in progress; closing an unconfirmed search cancels it.
 
 The connector runs setup independently from ordinary readings. It accepts a typed session, a known local Zigbee adapter and explicitly approved entity fingerprints. It does not accept arbitrary Home Assistant services, MQTT topics, credentials, code or integration configuration from the cloud. No extra Supervisor privilege is required. Software tests cover the protocol and permissions; physical Green, radio, device, iPhone and iPad commissioning is still required.
-
-## Install from the Home Assistant App store
-
-The connector repository is public so Home Assistant can download and install it directly from your phone. The HomeKind portal, database, household data and credentials remain private. You do not need a GitHub sign-in to install the connector.
-
-1. Open Home Assistant using an administrator account.
-2. In HomeKind, open **Settings → Connections → Home Assistant → Add HomeKind to Home Assistant**. Alternatively, open Home Assistant's **Settings → Apps → App store → ⋮ → Repositories** and add `https://github.com/HomeKind-aw/-homekind-home-assistant`. Earlier Home Assistant versions call Apps **Add-ons**.
-3. Install **HomeKind Home Connector**, enable **Start on boot**, and start it. The first installation builds the pinned container on your Green and needs internet. No pairing code is needed to start the setup screen.
-4. Tap **Open Web UI**. Leave this screen ready on your phone.
-5. Open your HomeKind household, then **Settings → Connections → Home Assistant → Create pairing code**. Copy the fresh code; it lasts 10 minutes.
-6. Return to the HomeKind Web UI inside Home Assistant. Paste the code and, with the resident, enable **Manage feature choices in HomeKind**. Initial sensor selection is optional for a managed home. Tap **Connect household**. No file copying, terminal command or Home Assistant password is needed for this route.
-7. In HomeKind → **Settings → Household & devices → Devices & rooms → Add device**, choose **Find connected devices** or pair a supported Zigbee device, then review and confirm its readings and rooms. Exact area-name matches can suggest a room; confirm the actual room before saving.
-
-For an optional computer-based local install, copy `homekind_bridge` into Home Assistant's `local_apps` directory, refresh the App store and install it under Local apps. Use **Open Web UI** for the same setup steps.
-
-## Update an existing installation
-
-From 0.14.0, the installer can enable **Manage feature choices in HomeKind** once in Web UI and save the existing sensor selection. After that, use **HomeKind → Settings → Household & devices → Devices & rooms → Connection settings → Connection choices** to manage light/plug requests, media controls and live-camera availability for the selected devices. Camera viewers and each person's health consent keep their separate choices. Existing installations retain their current settings and local management until explicitly enrolled. No new pairing code is needed for this upgrade. Managed software updates use the separately installed HomeKind Maintenance Companion 0.2.3. See its README for one-time commissioning, pilot gates and restricted connector backup recovery. The ordinary connector does not gain Supervisor manager access.
-
-The `homekind_bridge` app slug and `/data/homekind` credentials directory are unchanged. A local installation and a repository installation have different Home Assistant repository identifiers, so use **Stop connection** in HomeKind before moving between them and pair the replacement once. An update within the same app installation preserves its credentials. Do not run two connectors for the same household.
-
-After updating to 0.3.0, open **Web UI** to manage the sensor selection. That screen's saved selection becomes authoritative; it is kept in the app's private data directory. You can remove every tick and save to pause local sharing, or select sensors again to resume. A refused/expired code or revoked bridge requires a new pairing code; it is not retried in the background. A completed pairing no longer needs its code entered on future starts.
 
 ## Household and room setup
 
@@ -119,16 +131,6 @@ The panel shows current track/artist, play or pause and volume where the player 
 Only the latest selected now-playing details are shared with permitted room readers. Titles are not added to household activity or summaries. Media addresses, artwork and account credentials remain local. Removing the local selection clears the shared details; offline metadata expires after one hour. Commands use a separate expiring queue, fresh session/room checks and one-time authorisation. A timeout is not retried as a physical action. Existing sensors, light/plug controls and camera selections are preserved.
 
 Software verification is complete; actual Sonos/Cast playback and mobile interaction must be commissioned in the home. Physical button mappings, spoken reminders and media routines are separate work.
-
-## Managed maintenance (companion 0.1.0)
-
-HomeKind Settings → Home connection health and updates reports current versions,
-waiting readings, batteries and physical tests. The separate maintenance companion
-supports pilot/stable rollout and explicit encrypted connector-backup recovery.
-Install and commission it once with the resident; normal connector feature choices
-stay in HomeKind. Its manager permission is isolated from the ordinary connector.
-Actual Green update/restore tests are required before stable rollout. See
-[Maintenance Companion](homekind_maintenance/README.md).
 
 ## Faster signal delivery (0.17.0)
 

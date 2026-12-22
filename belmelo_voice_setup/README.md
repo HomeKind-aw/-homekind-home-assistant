@@ -1,8 +1,8 @@
-# Belmelo Voice setup
+# Belmelo Voice
 
 **0.5.0 — 15 December 2026.** Update the existing app, enable **Start on boot** and start it. Select **Open Web UI → Prepare Belle** and restart Home Assistant once. Your microphone pairing stays in place. No separate preview app is required. Enrolled households can try short spoken answers from OpenAI. Wake verification stays local. Check the app log for **Verifying** with `hey_belle`.
 
-For Home Assistant Core 2026.12 or later, enable **Next generation voice** in Labs. Only one Voice Support service can be connected for the household. If you already use the official service, switching affects all rooms. Once the Belle service is ready, remove only the old **Voice Support** integration entry if you choose to switch. Home Assistant backs up and uninstalls its managed service when you remove that entry. Restart **Belmelo Voice setup** for discovery. For manual setup, add Voice Support, clear the managed app option and use the hostname from this app’s Info tab with port 10900.
+For Home Assistant Core 2026.12 or later, enable **Next generation voice** in Labs. Only one Voice Support service can be connected for the household. If you already use the official service, switching affects all rooms. Once the Belle service is ready, remove only the old **Voice Support** integration entry if you choose to switch. Home Assistant backs up and uninstalls its managed service when you remove that entry. Restart **Belmelo Voice** for discovery. For manual setup, add Voice Support, clear the managed app option and use the hostname from this app’s Info tab with port 10900.
 
 For each M5Stack Atom VoiceS3R, replace just the `hey_belle:` line under `packages:` in ESPHome and install wirelessly once if the preview package is not already installed.
 
@@ -30,7 +30,7 @@ For an optional local, everyday-controls assistant, an installer can create a se
 
 This one-time installer prepares existing ESPHome Assist microphones for Ask Belle. Microphone firmware, pairing and existing home permissions are kept. Everyday choices stay in **Ask Belle → More options → Set up room microphones**.
 
-1. Open **Belmelo Voice setup**, choose **Prepare Belle**, then restart Home Assistant once. Preparation includes the Hey Belle pilot model.
+1. Open **Belmelo Voice**, choose **Prepare Belle**, then restart Home Assistant once. Preparation includes the Hey Belle pilot model.
 2. Return to **Room microphones** in Belmelo. The guided screen resumes with the microphone’s actual connection report. A new microphone needs one expiring pairing code in Home Assistant; an already paired microphone skips that step. Choose **Connect to Belle** if its assistant needs connecting. This selects only that microphone’s own dedicated Belle pipeline, after an explicit authorised request that expires after 90 seconds. Ordinary restarts keep local assistant choices.
 3. Once the microphone reports **Hey Belle** as active, choose **Start spoken check**, say **“Hey Belle, test Belle”**, then confirm you heard Belle introduce herself. A fresh transcription, conversation and spoken reply through the paired pipeline must precede that confirmation. The check does not claim an independent intercepted wake event. The older two-utterance test remains available to older app versions.
 

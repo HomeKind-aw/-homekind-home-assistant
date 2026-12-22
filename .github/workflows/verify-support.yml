@@ -1,9 +1,9 @@
-name: Verify Belmelo Remote Support
+name: Verify support inside Belmelo Care
 on:
   pull_request:
   push:
     branches: [main]
-    paths: ['belmelo_support/**', 'tests/test_belmelo_support.py', '.github/workflows/verify-support.yml']
+    paths: ['homekind_maintenance/**', 'tests/*support*.py', 'tests/care_startup.py', '.github/workflows/verify-support.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -28,11 +28,36 @@ jobs:
         with:
           platforms: arm64
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
-      - name: Build and exercise the packaged code
+      - name: Check support in the packaged Care image without a source overlay
         env:
           ARCH: ${{ matrix.arch }}
           PLATFORM: ${{ matrix.platform }}
         run: |
-          docker buildx build --platform "$PLATFORM" --load --build-arg BUILD_ARCH="$ARCH" --build-arg BUILD_VERSION=0.1.0 -t belmelo-support:verify ./belmelo_support
-          docker run --rm --platform "$PLATFORM" --entrypoint /usr/local/bin/cloudflared belmelo-support:verify --version
-          docker run --rm --platform "$PLATFORM" --network none --mount "type=bind,source=$GITHUB_WORKSPACE/tests,target=/tests,readonly" --entrypoint /opt/support/bin/python belmelo-support:verify -m unittest discover -s /tests -p 'test_belmelo_support.py' -v
+          docker buildx build --platform "$PLATFORM" --load --build-arg BUILD_ARCH="$ARCH" --build-arg BUILD_VERSION=0.3.0 -t belmelo-care:verify ./homekind_maintenance
+          docker run --rm --platform "$PLATFORM" --network none --user 65534:65534 --entrypoint /usr/local/bin/cloudflared belmelo-care:verify --version
+          docker run --rm --platform "$PLATFORM" --network none --entrypoint /opt/care/bin/python belmelo-care:verify -c 'from websockets.sync.client import connect; import homekind_maintenance.support.launcher'
+          docker run --rm --platform "$PLATFORM" --network none --user 65533:65533 --entrypoint /opt/care/bin/python belmelo-care:verify -B -c 'import os; from homekind_maintenance.support import listener; assert not os.access(listener.__file__, os.W_OK)'
+          docker run --rm --platform "$PLATFORM" --network none --mount "type=bind,source=$GITHUB_WORKSPACE/tests,target=/tests,readonly" --entrypoint /opt/care/bin/python belmelo-care:verify -m unittest discover -s /tests -p 'test_*support*.py' -v
+          docker run --rm --platform "$PLATFORM" --network none --mount "type=bind,source=$GITHUB_WORKSPACE/tests,target=/tests,readonly" --entrypoint /opt/care/bin/python belmelo-care:verify /tests/care_startup.py listener
+      - name: Start Care with old or incomplete options and verify safe defaults
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -eu
+          trap 'docker rm -f care-smoke >/dev/null 2>&1 || true' EXIT
+          for fixture in legacy incomplete; do
+            dir="$RUNNER_TEMP/care-$fixture"
+            mkdir -m 700 "$dir"
+            if [ "$fixture" = legacy ]; then
+              printf '%s\n' '{"pairing_code":"","allow_updates":false,"allow_system_updates":false}' > "$dir/options.json"
+            else
+              printf '%s\n' '{"pairing_code":"","allow_updates":false,"allow_system_updates":false,"support":{"enabled":true}}' > "$dir/options.json"
+            fi
+            docker run -d --name care-smoke --platform "$PLATFORM" --network none \
+              --mount "type=bind,source=$dir,target=/data" \
+              --mount "type=bind,source=$GITHUB_WORKSPACE/tests,target=/tests,readonly" \
+              -e SUPERVISOR_TOKEN=synthetic-startup-test-only belmelo-care:verify
+            docker exec care-smoke /opt/care/bin/python /tests/care_startup.py "$fixture"
+            if docker logs care-smoke 2>&1 | grep -Fq 'synthetic-startup-test-only'; then exit 1; fi
+            docker rm -f care-smoke
+          done
