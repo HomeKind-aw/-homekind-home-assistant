@@ -25,7 +25,7 @@ from control_transport import JsonConnections, HACommands, CommandWake, Transpor
 
 from sensor_journal import Journal, TTL
 
-VERSION = "0.26.8"
+VERSION = "0.27.0"
 # Release switch only. Leave off until the service-window endpoint is verified
 # for all installations. Never infer support from a failed request or a setting.
 SERVICE_WINDOWS_ENABLED = False
@@ -157,9 +157,14 @@ def safe_entity(state):
 def observation(state):
     attrs = state.get("attributes", {})
     result = {"entity_id": state["entity_id"], "state": str(state.get("state", "unknown"))[:100], "unit": str(attrs.get("unit_of_measurement", ""))[:20], "device_class": reading_class(state)[:40], "assumed_state": attrs.get("assumed_state") is True, "last_updated": state.get("last_updated"), "last_changed": state.get("last_changed")}
+    if attrs.get("restored") is True:
+        result["state"] = "unavailable"
     if state["entity_id"].split(".")[0] in EXTRA_DOMAINS | {"light", "switch"}:
-        result.update(device_attributes(state))
-    if state["entity_id"].startswith("weather."):
+        if result["state"] in ("unknown", "unavailable"):
+            result["capabilities"] = device_capabilities(state)
+        else:
+            result.update(device_attributes(state))
+    if state["entity_id"].startswith("weather.") and result["state"] not in ("unknown", "unavailable"):
         result.update(unit="", device_class="weather")
         for key in ("temperature", "humidity", "wind_speed"):
             value = attrs.get(key)
@@ -314,6 +319,7 @@ class Connector:
         self.wake = threading.Event()
         self.ready = threading.Event()
         self.halt = threading.Event()
+        self.loop_at = time.monotonic()
         self.external_stop = threading.Event()
         self.failure = None
         self.stream_connected = False
@@ -695,6 +701,7 @@ class Connector:
         binding = self.journal.allowed.get(entity)
         at = utc_timestamp(state.get("last_changed"))
         if (not binding or not 0 <= self.clock() - at <= TTL or not safe_entity(state)
+                or state.get("attributes", {}).get("restored") is True
                 or not safe_reading(state) or reading_class(state) not in HISTORY_CLASSES.get(entity.split(".")[0], ())
                 or state.get("attributes", {}).get("assumed_state") is True):
             return None
@@ -720,6 +727,10 @@ class Connector:
         if not utc_timestamp(state.get("last_updated")) or not utc_timestamp(state.get("last_changed")):
             return
         entity = state["entity_id"]
+        if state.get("attributes", {}).get("restored") is True:
+            if entity.startswith("event."):
+                return
+            state = {**state, "state": "unavailable"}
         clean = observation(state)
         clean["observed_at"] = observed_at or self.stamp()
         # A check has a deterministic identifier; retries cannot invent another event.
@@ -972,6 +983,7 @@ class Connector:
         next_attempt = 0
         try:
             while not self.stopping():
+                self.loop_at = time.monotonic()
                 self.wake.clear()
                 try:
                     with self.lock:
@@ -1037,6 +1049,7 @@ class HAStream:
         self.thread = None
         self.socket = None
         self.connected_at = None
+        self.loop_at = time.monotonic()
         self.last_voice_hint = {}
 
     def voice_control_hint(self, event):
@@ -1209,6 +1222,7 @@ class HAStream:
         self.button_routes, self.button_subscriptions = {}, {}
         refresh_buttons_at = 0
         while not self.stopped.is_set():
+            self.loop_at = time.monotonic()
             if 2 in registries and self.c.clock() >= refresh_buttons_at:
                 # Clear timed-out discovery requests. Existing working subscriptions stay in place.
                 self.button_requests.clear()
@@ -1269,6 +1283,7 @@ class HAStream:
     def run(self):
         delay = 2
         while not self.stopped.is_set():
+            self.loop_at = time.monotonic()
             self.connected_at = None
             try:
                 url = "ws://supervisor/core/websocket" if self.c.supervisor else self.c.ha_url.replace("http://", "ws://", 1).replace("https://", "wss://", 1) + "/websocket"

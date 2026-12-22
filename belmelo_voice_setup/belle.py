@@ -6,8 +6,10 @@ from pathlib import Path
 from threading import Thread
 
 import yaml
-from voice.__main__ import main
+from voice import __main__ as support
 from voice.ctc_wake import WAKE_WORDS, WakeWordCtc
+from voice.protocol import WakeWordEnd, WakeWordRejected
+from voice_check import WakeCheck
 
 sys.path.insert(0, "/opt/belmelo")
 from installer import Handler
@@ -25,10 +27,14 @@ def serve():
         threshold=1.0,
         rivals=("hey bill", "hey ben", "hey bear", "they fell", "hey there", "hey baby"),
     )
+    # Replace the pinned server's recording hook with ephemeral counters.
+    # A verifier without a model stays live and reports the problem in setup.
+    Handler.wake_check = WakeCheck(WakeWordEnd, WakeWordRejected)
+    support.WakeDebug = Handler.wake_check.observer
     with HTTPServer(("0.0.0.0", 8099), Handler) as setup:
         Thread(target=setup.serve_forever, daemon=True).start()
         try:
-            main()
+            support.main()
         finally:
             setup.shutdown()
 

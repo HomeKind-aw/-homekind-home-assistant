@@ -5,6 +5,12 @@
   <header><img src="./logo.png" alt="Belmelo"><span class="tag">Home connection</span></header>
   <h1>Your home, connected.</h1><p class="intro">Choose home readings, camera status, doorbells and personal sensors for Belmelo.</p>
   <section class="status" aria-label="Connection status"><strong id="connection">Getting ready…</strong><p id="status-message" role="status"></p></section>
+  <details class="card"><summary>Check device signals</summary>
+    <p>Check the last report from Home Assistant for saved sensors, lights, plugs and climate controls. A quiet sensor may only report changes. The time shown is when the integration wrote a state, even if it stayed the same.</p>
+    <button type="button" id="signals-check" class="small">Check now</button>
+    <p id="signals-result" role="status"></p><div id="signals-rows"></div>
+    <p class="hint">For Zigbee2MQTT devices, confirm per-device availability under Settings → Availability in Zigbee2MQTT. Check battery devices separately from powered devices. Test with a spare device before relying on a disconnection warning.</p>
+  </details>
   <form id="setup">
     <section class="card"><div class="step">1 · Connect your household</div><h2>Pair with Belmelo</h2><p>If you started in Belmelo Care, continue here to choose your devices. For Home alone, copy the pairing code from Belmelo.</p><label for="pairing">Pairing code</label><input id="pairing" name="pairing_code" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="64" placeholder="Paste your pairing code"><small id="pairing-hint">The code lasts 10 minutes. Create it once this app is installed.</small></section>
     <section class="card"><div class="step">2 · Choose your readings</div><h2>Select devices & sensors</h2><p>You can choose initial devices here, or leave them empty and use Add device in Belmelo when management is enabled. Only selected, supported readings are shared. Camera status is shared here. Live viewing has a separate choice below. Health values require each person to connect their sensor in Belmelo → My sharing.</p><label for="search">Find a sensor</label><input id="search" type="search" placeholder="Name or entity ID" autocomplete="off"><label class="control-choice"><input id="show-other" type="checkbox"> Include device settings and other readings</label><div class="selection-bar"><span id="selected-count">0 selected</span><button type="button" id="select-shown">Select all shown</button><button type="button" id="clear-shown">Clear selection</button><button type="button" id="reload">Reload sensors</button></div><div id="entities" class="entities"><p>Loading your Home Assistant sensors…</p></div><p id="list-note" class="hint"></p></section>
@@ -20,7 +26,7 @@
     <p>Belmelo’s own local importer. Preview a CSV report or Belmelo JSON file and keep only selected daily readings. Garmin login and automatic sync are not available; they require approved Garmin API access.</p>
     <form id="health-import-form">
       <label for="health-profile">Personal source</label><select id="health-profile"><option value="">New personal source</option></select>
-      <label for="health-label">Whose source is this?</label><input id="health-label" type="text" maxlength="40" placeholder="For example: Alun Garmin" required>
+      <label for="health-label">Whose source is this?</label><input id="health-label" type="text" maxlength="40" placeholder="For example, Sam Garmin" required>
       <label for="health-source">Report source</label><select id="health-source"><option value="garmin_export">Garmin Connect export</option><option value="health_file">Other health report</option></select>
       <label for="health-timezone">Time zone for these dates</label><input id="health-timezone" type="text" maxlength="80" value="Australia/Melbourne" required>
       <label for="health-file">Report file · CSV or Belmelo JSON, up to 128 KB</label><input id="health-file" type="file" accept=".csv,.json">

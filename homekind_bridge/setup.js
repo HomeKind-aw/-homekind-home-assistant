@@ -41,3 +41,21 @@ byId('setup').addEventListener('submit',async event=>{
  catch(failure){error(failure.message);}finally{button.disabled=false;}
 });
 (async()=>{try{state.csrf=(await api('setup')).csrf;document.dispatchEvent(new Event('homekind-ready'));await refreshStatus();await loadEntities(true);}catch(failure){error(failure.message);}setInterval(()=>{void refreshStatus();},4000);})();
+
+byId('signals-check')?.addEventListener('click',async()=>{
+ const button=byId('signals-check'),label=byId('signals-result'),list=byId('signals-rows');
+ button.disabled=true;label.textContent='Checking saved devices on this Green…';list.replaceChildren();
+ try {
+  const {rows}=await api('signals');
+  const problems=rows.filter(r=>['No signal','Missing','Unconfirmed'].includes(r.status));
+  const checks=rows.filter(r=>r.availability==='Check locally');
+  label.textContent=rows.length+' readings checked · '+problems.length+' need attention · '+checks.length+' MQTT availability checks outstanding';
+  for(const row of [...problems,...rows.filter(r=>!problems.includes(r))]){
+   const item=document.createElement('p'),name=document.createElement('b'),detail=document.createElement('small');
+   name.textContent=state.entities.find(e=>e.entity_id===row.entity)?.name||row.entity;
+   const age=row.age===null?'':row.age<60?' · just now':row.age<3600?' · '+Math.floor(row.age/60)+' min ago':' · '+Math.floor(row.age/3600)+' h ago';
+   detail.textContent=row.status+age+(row.availability?' · Device availability — '+row.availability:'');
+   item.append(name,document.createElement('br'),detail);list.append(item);
+  }
+ } catch(e) {label.textContent=e.message;} finally {button.disabled=false;}
+});

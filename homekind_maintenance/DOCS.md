@@ -2,6 +2,14 @@
 
 Care handles scheduled backups, approved updates and recovery. Existing Maintenance Companion installations update in place. Leave the pairing code and saved choices intact. For a new home, use the [one-code setup](../README.md). If Home is already paired, use the separate maintenance code and confirm the maintenance choices in Care’s Web UI.
 
+## Recovery and health checks · 0.3.1 pilot · 22 December 2026
+
+Start with a [verified recovery copy](BACKUPS.md). Under **Open Web UI**, use **Check backups, updates and system health**. This checks the Green locally, including Supervisor repairs, Core, operating system, storage and backup evidence. Open **Settings → System → Repairs** for the full list in Home Assistant. For an enrolled support connection, the local check covers the private tunnel and listener. Test an owner-approved session separately.
+
+In **Set up automatic recovery and updates**, choose recovery for the updated Home and Care apps and optionally Voice. Check the Watchdog setting for each in Home Assistant. Recovery checks local progress. An internet outage alone should leave the apps running. Test stalled services and loss of connectivity on spare equipment before wider use.
+
+For centrally approved Home updates, check the household’s **Automatic connection checks** settings under **Devices → Device health** in Belmelo. Confirm the connector choice, current schedule acknowledgement and release approval with the installer. Only then use Care to turn off Home’s separate Auto update. If any step fails, check the switches in Home Assistant before trying again. A window by itself does not approve a version. Leave other apps’ settings unchanged. Verify the pre-update backup, installed version, readings and one agreed control after the first scheduled update.
+
 ## Optional support
 
 Remote support is off by default. It requires separate local commissioning. The owner may approve a named technician for up to 30 minutes and end access at any time. An action already dispatched may finish. The staff view returns software versions and AirTouch zone counts only. Camera, microphone, thermostat, backup and arbitrary Home Assistant commands are outside this channel.

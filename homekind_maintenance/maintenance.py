@@ -84,6 +84,12 @@ class Companion:
         self.target = None
         self.lock = threading.RLock()
         self.last_report_at, self.last_report_id = 0, None
+        self.loop_at = time.monotonic()
+
+    def watchdog_ok(self):
+        # Allow for a five-minute Core configuration check and bounded I/O.
+        # A failed check, an offline home and a deliberately paused app are healthy.
+        return time.monotonic() - self.loop_at <= 900
 
     def save(self):
         atomic(self.path, self.data)
@@ -522,6 +528,7 @@ def main():
     start_recovery_ui(companion)
     while True:
         try:
+            companion.loop_at = time.monotonic()
             companion.step()
         except Exception:
             # Avoid logging credentials, raw Supervisor responses or sensor data.

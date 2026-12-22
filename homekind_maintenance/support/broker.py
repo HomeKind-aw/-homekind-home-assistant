@@ -38,7 +38,7 @@ def listener(fd):
 
 def tunnel(token):
     return unprivileged(["/usr/local/bin/cloudflared", "tunnel", "--no-autoupdate",
-                         "--metrics", "127.0.0.1:0", "run"], 65534, env={"TUNNEL_TOKEN": token})
+                         "--metrics", "127.0.0.1:49312", "run"], 65534, env={"TUNNEL_TOKEN": token})
 
 
 def dispatch(home, cfg, packet):

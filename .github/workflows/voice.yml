@@ -2,7 +2,7 @@ name: Verify Belle room voice
 on:
   push:
     branches: [main]
-    paths: ['belmelo_voice_setup/**', '.github/workflows/voice.yml']
+    paths: ['belmelo_voice_setup/IMAGE_VERSION']
   pull_request:
   workflow_dispatch:
 permissions:
@@ -33,12 +33,12 @@ jobs:
         run: |
           docker buildx build --pull --platform "$TARGET_PLATFORM" --load --tag belmelo-voice:verify ./belmelo_voice_setup
           docker run --rm --platform "$TARGET_PLATFORM" --entrypoint python3 belmelo-voice:verify -m compileall -q /opt/belmelo
-          docker run --rm --platform "$TARGET_PLATFORM" --mount "type=bind,source=$GITHUB_WORKSPACE,target=/workspace,readonly" --entrypoint sh belmelo-voice:verify -c 'python3 -m pip install --quiet --target /tmp/test-deps aiohttp==3.14.4 && PYTHONPATH=/tmp/test-deps python3 -B -m unittest discover -s /workspace/belmelo_voice_setup/tests -p "test_*.py" -v'
+          docker run --rm --platform "$TARGET_PLATFORM" --mount "type=bind,source=$GITHUB_WORKSPACE,target=/workspace,readonly" --entrypoint sh belmelo-voice:verify -c 'python3 -m pip install --quiet --target /tmp/test-deps aiohttp==3.14.4 && PYTHONPATH=/tmp/test-deps:/usr/src/voice python3 -B -m unittest discover -s /workspace/belmelo_voice_setup/tests -p "test_*.py" -v'
       - name: Verify actual Home Assistant engine contract
         env:
           TARGET_PLATFORM: ${{ matrix.platform }}
         run: |
-          docker run --rm --platform "$TARGET_PLATFORM" --mount "type=bind,source=$GITHUB_WORKSPACE,target=/workspace,readonly" --entrypoint python3 ghcr.io/home-assistant/home-assistant:2026.11.1 -B /workspace/belmelo_voice_setup/tests/core_contract.py
+          docker run --rm --platform "$TARGET_PLATFORM" --mount "type=bind,source=$GITHUB_WORKSPACE,target=/workspace,readonly" --entrypoint python3 ghcr.io/home-assistant/home-assistant:2026.12.2 -B /workspace/belmelo_voice_setup/tests/core_contract.py
 
       - name: Start combined app and replay requests
         run: |
@@ -69,23 +69,35 @@ jobs:
           PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -euo pipefail
           version=$(cat belmelo_voice_setup/IMAGE_VERSION)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          existing=false
           output=(--output "type=oci,dest=$RUNNER_TEMP/voice.tar")
           if [[ "$PUBLISH" == true ]]; then
             echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
             if docker buildx imagetools inspect "$IMAGE:$version" >/dev/null 2>&1; then
-              echo "Version already published"
-              exit 0
+              echo "Version tag exists. Verifying both platforms without replacing it."
+              existing=true
             fi
             output=(--push)
           fi
-          docker buildx build --platform linux/arm64,linux/amd64 --pull \
-            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
-            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-            --label "io.hass.version=$version" --label "io.hass.type=app" \
-            --label "io.hass.name=Belmelo Voice setup" \
-            --tag "$IMAGE:$version" "${output[@]}" ./belmelo_voice_setup
+          if [[ "$existing" == false ]]; then
+            docker buildx build --platform linux/arm64,linux/amd64 --pull \
+              --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+              --label "io.hass.version=$version" --label "io.hass.type=app" \
+              --label "io.hass.name=Belmelo Voice setup" \
+              --tag "$IMAGE:$version" "${output[@]}" ./belmelo_voice_setup
+          fi
           if [[ "$PUBLISH" == true ]]; then
             docker buildx imagetools inspect "$IMAGE:$version"
+            docker logout ghcr.io
+            for arch in amd64 arm64; do
+              docker pull --platform "linux/$arch" "$IMAGE:$version"
+              docker image inspect --platform "linux/$arch" "$IMAGE:$version" > "$RUNNER_TEMP/voice-inspect.json"
+              jq -e --arg arch "$arch" --arg version "$version" --arg commit "$GITHUB_SHA" '
+                .[0] | .Architecture == $arch and .Config.Labels["io.hass.version"] == $version
+                and .Config.Labels["org.opencontainers.image.revision"] == $commit' "$RUNNER_TEMP/voice-inspect.json"
+            done
           fi

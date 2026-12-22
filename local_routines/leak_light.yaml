@@ -1,0 +1,64 @@
+blueprint:
+  name: Belmelo • Show a water sensor alert
+  description: >
+    Turn on one dedicated indicator lamp when the sensor reports water.
+    Check the area, then switch the lamp off manually. Household alert
+    recipients and acknowledgements stay in Belmelo.
+  domain: automation
+  homeassistant:
+    min_version: "2026.12.0"
+  input:
+    permission:
+      name: Local routine switch
+      description: Choose a Toggle helper that the resident can switch off.
+      selector:
+        entity:
+          filter:
+            domain: input_boolean
+    detector:
+      name: Water sensor
+      selector:
+        entity:
+          filter:
+            domain: binary_sensor
+            device_class: moisture
+    lamp:
+      name: Dedicated local indicator lamp
+      selector:
+        entity:
+          filter:
+            domain: light
+mode: single
+variables:
+  allowed: !input permission
+  sensor: !input detector
+  light: !input lamp
+triggers:
+  - trigger: state
+    entity_id: !input detector
+    to: "on"
+    id: wet
+  - trigger: homeassistant
+    event: start
+    id: startup
+  - trigger: state
+    entity_id: !input lamp
+    to: "off"
+    not_from: "on"
+    id: reconnected
+  - trigger: state
+    entity_id: !input permission
+    to: "on"
+    id: enabled
+actions:
+  # Reconcile a wet sensor if either device came back late. A manual lamp
+  # reset (on to off) is excluded and no previous sensor event is replayed.
+  - condition: template
+    value_template: >-
+      {{ trigger is defined and trigger.id | default('') in ['wet','startup','reconnected','enabled']
+         and is_state(allowed, 'on') and is_state(sensor, 'on') and is_state(light, 'off')
+         and not state_attr(sensor, 'restored') and not state_attr(sensor, 'assumed_state')
+         and not state_attr(light, 'restored') and not state_attr(light, 'assumed_state') }}
+  - action: light.turn_on
+    target:
+      entity_id: !input lamp

@@ -1,4 +1,10 @@
-# Belmelo Home 0.26.8
+# Belmelo Home
+
+## Check device signals · 0.27.0 pilot · 22 December 2026
+
+Open **Check device signals** in Home’s Web UI. A report time tells you when Home Assistant heard from an entity. “Reported again” means the latest report came after the last change to the state or its attributes. Neither time proves who was present. A restored reading needs fresh confirmation. Check Home Assistant and Zigbee2MQTT if the device has no availability information. A working coordinator alone cannot confirm each device.
+
+With the household’s agreement, try a door contact, movement and the manufacturer’s test for a leak sensor. Compare Home Assistant with Belmelo. Confirm a deliberately disconnected test sensor is unavailable after its configured timeout and recovers on a new report. Use spare equipment for interruption tests. Do not change availability timeouts fleet-wide based on one battery sensor.
 
 If you started a new home in Belmelo Care, confirm your device selection here and return to Care to finish. Existing homes use **Update** and keep their settings.
 
