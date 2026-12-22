@@ -1,0 +1,134 @@
+blueprint:
+  name: Belmelo • Light a pathway
+  description: >
+    A fresh motion or occupancy signal turns on one local lamp. After the path
+    clears, the routine can switch off only the light setting it owns. If
+    ownership is unclear, the lamp stays on for manual control.
+  domain: automation
+  homeassistant:
+    min_version: "2026.12.0"
+  input:
+    permission:
+      name: Local routine switch
+      description: Choose a Toggle helper that the resident can switch off.
+      selector:
+        entity:
+          filter:
+            domain: input_boolean
+    detector:
+      name: Pathway sensor
+      selector:
+        entity:
+          filter:
+            - domain: binary_sensor
+              device_class: motion
+            - domain: binary_sensor
+              device_class: occupancy
+    lamp:
+      name: Local pathway lamp
+      selector:
+        entity:
+          filter:
+            domain: light
+    marker:
+      name: Lamp setting record
+      description: Choose a separate Text helper for this path with at least 80 characters.
+      selector:
+        entity:
+          filter:
+            domain: input_text
+    clear_minutes:
+      name: Minutes to leave the lamp on after the pathway clears
+      description: Checked once each minute.
+      default: 3
+      selector:
+        number:
+          min: 1
+          max: 30
+          step: 1
+          unit_of_measurement: min
+mode: single
+max_exceeded: silent
+variables:
+  allowed: !input permission
+  sensor: !input detector
+  light: !input lamp
+  record: !input marker
+  minutes: !input clear_minutes
+triggers:
+  - trigger: state
+    entity_id: !input detector
+    from: "off"
+    to: "on"
+    id: arrival
+  - trigger: time_pattern
+    minutes: "/1"
+    id: review
+# Avoid recording a run every minute when the light is not ours.
+conditions:
+  - condition: template
+    value_template: >-
+      {{ is_state(allowed, 'on') and
+         (trigger.id == 'arrival' or
+          (is_state(light, 'on') and is_state(sensor, 'off') and
+           is_state(record, 'set-' ~ states[light].last_updated.isoformat()))) }}
+actions:
+  # Run actions in the editor can skip the top-level conditions.
+  - condition: template
+    value_template: >-
+      {{ trigger is defined and trigger.id is defined and is_state(allowed, 'on')
+         and not state_attr(sensor, 'restored') and not state_attr(sensor, 'assumed_state')
+         and not state_attr(light, 'restored') and not state_attr(light, 'assumed_state') }}
+  - choose:
+      - conditions: >-
+          {{ trigger.id == 'arrival' and is_state(sensor, 'on') and is_state(light, 'off') }}
+        sequence:
+          - action: light.turn_on
+            target:
+              entity_id: !input lamp
+          - wait_template: "{{ is_state(light, 'on') }}"
+            timeout: "00:00:05"
+            continue_on_timeout: false
+          # Claim only feedback linked to the originating motion. Never claim
+          # a lamp turned on separately while the command was in flight.
+          - variables:
+              result: >-
+                {{ 'set-' ~ states[light].last_updated.isoformat()
+                   if is_state(light, 'on') and trigger.to_state.context.id
+                   and states[light].context.parent_id == trigger.to_state.context.id
+                   and not state_attr(light, 'assumed_state') else '' }}
+          - condition: template
+            value_template: "{{ result != '' and is_state(allowed, 'on') }}"
+          - action: input_text.set_value
+            target:
+              entity_id: !input marker
+            data:
+              value: "{{ result }}"
+      - conditions: >-
+          {{ trigger.id == 'review' and is_state(sensor, 'off') and is_state(light, 'on')
+             and is_state(record, 'set-' ~ states[light].last_updated.isoformat())
+             and 1 <= (minutes | int(0)) <= 30
+             and as_timestamp(now()) - as_timestamp(states[sensor].last_changed)
+                 >= (minutes | int) * 60
+             and states[allowed].last_changed <= states[light].last_updated }}
+        sequence:
+          # Consume the record before dispatch. If the lamp fails to report
+          # back, the next minute must not cause a second command.
+          - variables:
+              owned: "{{ states(record) }}"
+          - action: input_text.set_value
+            target:
+              entity_id: !input marker
+            data:
+              value: released
+          - condition: template
+            value_template: >-
+              {{ is_state(record, 'released') and is_state(allowed, 'on')
+                 and is_state(sensor, 'off') and is_state(light, 'on')
+                 and owned == 'set-' ~ states[light].last_updated.isoformat()
+                 and states[allowed].last_changed <= states[light].last_updated
+                 and as_timestamp(now()) - as_timestamp(states[sensor].last_changed)
+                     >= (minutes | int) * 60 }}
+          - action: light.turn_off
+            target:
+              entity_id: !input lamp

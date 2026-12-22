@@ -1,5 +1,19 @@
 # Belmelo Voice
 
+## Local wake check · 0.5.1 pilot · 22 December 2026
+
+Update the existing Voice app in place. If the 0.5.0 integration is already installed, keep it and the current microphone pairings. This check needs no new integration installation or Core restart.
+
+1. Turn on **Start on boot** and **Watchdog** in the app's Info tab. Open **Web UI → Check Hey Belle**. Confirm Voice Support offers Hey Belle and allow the extra speech model to finish loading. The model can take longer on the first start.
+2. Select **Start two-minute check**. With the television off, say “Hey Belle, what time is it?” twice, waiting for each reply. Select **Refresh results** before the two minutes finish. Confirm both replies and two verified wakes. Test each microphone in turn. The totals cover all microphones and may include decisions from a second microphone hearing the same phrase.
+3. Repeat with the television on, first listening for unexpected wakes and then trying an agreed lamp command. Check the lamp and spoken reply. Note counts and any delay, then **End and clear**. The check keeps only temporary totals and the longest wake check in memory. Normal transcription and reply services continue as configured.
+
+If no checks appear, confirm the connected Voice Support service, the paired microphone's selected assistant, active wake phrase and firmware support for sending the start of the phrase. A pass without a confirmed check can follow a timeout or model error. If verified wakes appear without a reply, open the assistant's debug view in Home Assistant and check the transcription, command and reply stages locally. Leave recordings off.
+
+The watchdog uses the voice server's own `/health` response on the internal port 10900. A delayed model download or an unavailable internet service does not cause a restart. The setup page separately checks `/info` for the actual Hey Belle model. On test equipment, confirm recovery from a stalled service and continued local availability while offline.
+
+## First installation or an older integration
+
 **0.5.0 — 15 December 2026.** Update the existing app, enable **Start on boot** and start it. Select **Open Web UI → Prepare Belle** and restart Home Assistant once. Your microphone pairing stays in place. No separate preview app is required. Enrolled households can try short spoken answers from OpenAI. Wake verification stays local. Check the app log for **Verifying** with `hey_belle`.
 
 For Home Assistant Core 2026.12 or later, enable **Next generation voice** in Labs. Only one Voice Support service can be connected for the household. If you already use the official service, switching affects all rooms. Once the Belle service is ready, remove only the old **Voice Support** integration entry if you choose to switch. Home Assistant backs up and uninstalls its managed service when you remove that entry. Restart **Belmelo Voice** for discovery. For manual setup, add Voice Support, clear the managed app option and use the hostname from this app’s Info tab with port 10900.

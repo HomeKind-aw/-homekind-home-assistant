@@ -1,0 +1,35 @@
+name: Verify local lighting routines
+
+on:
+  pull_request:
+    paths: ['local_routines/**', 'tests/test_local_routines.py', 'tests/validate_routines.py', '.github/workflows/local-routines.yml']
+  push:
+    branches: [main]
+    paths: ['local_routines/**', 'tests/test_local_routines.py', 'tests/validate_routines.py', '.github/workflows/local-routines.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  routines:
+    name: Local routines on Home Assistant 2026.12.2
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check real templates against a fictional household
+        run: |
+          python3 -m venv "$RUNNER_TEMP/routines"
+          "$RUNNER_TEMP/routines/bin/python" -m pip install --disable-pip-version-check PyYAML==6.0.3 Jinja2==3.1.6 MarkupSafe==3.0.3
+          "$RUNNER_TEMP/routines/bin/python" -c 'import jinja2, yaml'
+          "$RUNNER_TEMP/routines/bin/python" -m unittest discover -s tests -p 'test_local_routines.py' -v
+      - name: Import and validate with Home Assistant Core
+        run: |
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/local_routines,dst=/review/local_routines,readonly" \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/tests/validate_routines.py,dst=/review/tests/validate_routines.py,readonly" \
+            --entrypoint python3 ghcr.io/home-assistant/home-assistant:2026.12.2 \
+            -B /review/tests/validate_routines.py

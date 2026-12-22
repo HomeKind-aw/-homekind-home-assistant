@@ -44,7 +44,7 @@ jobs:
           TARGET_PLATFORM: ${{ matrix.platform }}
         run: |
           docker buildx build --platform "$TARGET_PLATFORM" --load \
-            --build-arg BUILD_ARCH="$TARGET_ARCH" --build-arg BUILD_VERSION=0.26.8 \
+            --build-arg BUILD_ARCH="$TARGET_ARCH" --build-arg BUILD_VERSION="$(cat homekind_bridge/IMAGE_VERSION)" \
             --tag homekind-connector:verify ./homekind_bridge
       - name: Verify runtime and run software checks in the built container
         env:
@@ -52,7 +52,7 @@ jobs:
         run: |
           docker run --rm --platform "$TARGET_PLATFORM" \
             --entrypoint /opt/bridge/bin/python homekind-connector:verify \
-            -m py_compile /device_recovery.py /device_diagnostics.py /device_names.py /multistate.py /bridge.py /system_health.py /control_transport.py /camera_relay.py /media_control.py /radio_directory.py /setup_server.py /managed_settings.py /device_onboarding.py /network_setup.py /location_sharing.py /device_capabilities.py /health_import.py /light_group.py /light_group_adapter.py
+            -m py_compile /availability.py /device_recovery.py /device_diagnostics.py /device_names.py /multistate.py /bridge.py /system_health.py /control_transport.py /camera_relay.py /media_control.py /radio_directory.py /setup_server.py /managed_settings.py /device_onboarding.py /network_setup.py /location_sharing.py /device_capabilities.py /health_import.py /light_group.py /light_group_adapter.py
           docker run --rm --platform "$TARGET_PLATFORM" \
             --mount "type=bind,source=$GITHUB_WORKSPACE,target=/workspace,readonly" \
             --workdir /workspace --entrypoint /opt/bridge/bin/python \
@@ -65,7 +65,7 @@ jobs:
             -e SUPERVISOR_TOKEN=synthetic-startup-test-only homekind-connector:verify
           trap 'docker logs homekind-startup; docker rm -f homekind-startup' EXIT
           for attempt in $(seq 1 30); do
-            if docker exec homekind-startup /opt/bridge/bin/python -c 'import http.client; c=http.client.HTTPConnection("127.0.0.1",8099,timeout=2); c.request("GET","/"); r=c.getresponse(); assert r.status == 403, r.status'; then
+            if docker exec homekind-startup /opt/bridge/bin/python -c 'import http.client; c=http.client.HTTPConnection("127.0.0.1",8099,timeout=2); c.request("GET","/"); r=c.getresponse(); assert r.status == 403, r.status; r.read(); c.request("GET","/watchdog"); r=c.getresponse(); assert r.status==200 and not r.read()'; then
               exit 0
             fi
             sleep 1
@@ -104,7 +104,7 @@ jobs:
           TARGET_ARCH: ${{ matrix.arch }}
           TARGET_PLATFORM: ${{ matrix.platform }}
         run: |
-          docker buildx build --platform "$TARGET_PLATFORM" --load --build-arg BUILD_ARCH="$TARGET_ARCH" --build-arg BUILD_VERSION=0.3.0 --tag homekind-maintenance:verify ./homekind_maintenance
+          docker buildx build --platform "$TARGET_PLATFORM" --load --build-arg BUILD_ARCH="$TARGET_ARCH" --build-arg BUILD_VERSION="$(cat homekind_maintenance/IMAGE_VERSION)" --tag homekind-maintenance:verify ./homekind_maintenance
           docker run --rm --platform "$TARGET_PLATFORM" --entrypoint /opt/care/bin/python homekind-maintenance:verify -m compileall -q /opt/homekind
           docker run --rm --platform "$TARGET_PLATFORM" --mount "type=bind,source=$GITHUB_WORKSPACE,target=/workspace,readonly" --workdir /workspace --entrypoint /opt/care/bin/python homekind-maintenance:verify -m unittest discover -s tests -p 'test_home_maintenance.py' -v
           docker run --rm --platform "$TARGET_PLATFORM" --mount "type=bind,source=$GITHUB_WORKSPACE,target=/workspace,readonly" --workdir /workspace --entrypoint /opt/care/bin/python homekind-maintenance:verify -m unittest discover -s tests -p 'test_*maintenance*.py' -v

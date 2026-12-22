@@ -111,6 +111,11 @@ class SystemHealth(threading.Thread):
             entries, devices, registry = self.registries()
             with self.c.lock:
                 selected, stream, queue_size = set(self.c.allowlist), self.c.stream_connected, len(self.c.pending)
+            try:
+                from availability import reconcile
+                reconcile(self.c, states, registry)
+            except Exception:
+                pass  # Optional catch-up never interferes with the live stream.
             report = project(config, states, entries, devices, registry, selected, stream, queue_size)
             report['checks']['api_latency_ms'] = min(120000, max(0, latency))
         except Exception:

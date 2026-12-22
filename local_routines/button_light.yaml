@@ -1,0 +1,76 @@
+blueprint:
+  name: Belmelo • Use a button for a lamp
+  description: >
+    Choose one physical Zigbee2MQTT button gesture and a fixed lamp action.
+    Use a second gesture for the opposite action if the button supports it.
+  domain: automation
+  homeassistant:
+    min_version: "2026.12.0"
+  input:
+    permission:
+      name: Local routine switch
+      description: Choose a Toggle helper that the resident can switch off.
+      selector:
+        entity:
+          filter:
+            domain: input_boolean
+    button:
+      name: Local Zigbee2MQTT button
+      description: Press it once in Home Assistant to discover the gesture.
+      selector:
+        device:
+          filter:
+            integration: mqtt
+    gesture:
+      name: Discovered button gesture
+      default: single
+      selector:
+        select:
+          options:
+            - single
+            - double
+    lamp:
+      name: Local lamp
+      selector:
+        entity:
+          filter:
+            domain: light
+    requested:
+      name: Light setting
+      default: "on"
+      selector:
+        select:
+          options:
+            - label: Turn on
+              value: "on"
+            - label: Turn off
+              value: "off"
+mode: single
+variables:
+  allowed: !input permission
+  light: !input lamp
+  setting: !input requested
+triggers:
+  - trigger: device
+    domain: mqtt
+    device_id: !input button
+    type: action
+    subtype: !input gesture
+    id: press
+actions:
+  - condition: template
+    value_template: >-
+      {{ trigger is defined and trigger.id | default('') == 'press'
+         and is_state(allowed, 'on') and not state_attr(light, 'restored')
+         and not state_attr(light, 'assumed_state') }}
+  - choose:
+      - conditions: "{{ setting == 'on' and is_state(light, 'off') }}"
+        sequence:
+          - action: light.turn_on
+            target:
+              entity_id: !input lamp
+      - conditions: "{{ setting == 'off' and is_state(light, 'on') }}"
+        sequence:
+          - action: light.turn_off
+            target:
+              entity_id: !input lamp

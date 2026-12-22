@@ -26,6 +26,11 @@ def assert_local_defaults(fixture):
             time.sleep(0.5)
         finally:
             connection.close()
+    probe = http.client.HTTPConnection("127.0.0.1", 8101, timeout=2)
+    probe.request("GET", "/watchdog")
+    response = probe.getresponse()
+    assert response.status == 200 and not response.read()
+    probe.close()
     for _ in range(3):
         with socket.socket() as sock:
             sock.settimeout(1)

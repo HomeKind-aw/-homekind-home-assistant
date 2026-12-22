@@ -23,7 +23,7 @@ RUN apk add --no-cache python3 py3-pip ca-certificates tzdata && \
       'https://files.pythonhosted.org/packages/6f/28/258ebab549c2bf3e64d2b0217b973467394a9cea8c42f70418ca2c5d0d2e/websockets-16.0-py3-none-any.whl#sha256=1637db62fad1dc833276dded54215f2c7fa46912301a24bd94d45d46a011ceec' && \
     chmod -R a+rX,go-w /opt/care
 COPY --from=download /cloudflared /usr/local/bin/cloudflared
-COPY maintenance.py pairing.py windows.py window_sync.py window_runtime.py system_updates.py update_activity.py update_diagnostics.py recovery_ui.py /opt/homekind/homekind_maintenance/
+COPY maintenance.py pairing.py windows.py window_sync.py window_runtime.py system_updates.py update_activity.py update_diagnostics.py recovery_ui.py care_health.py local_setup.py /opt/homekind/homekind_maintenance/
 COPY support/*.py /opt/homekind/homekind_maintenance/support/
 RUN chmod -R a+rX,go-w /opt/homekind && chmod 0755 /usr/local/bin/cloudflared
 WORKDIR /opt/homekind

@@ -139,6 +139,8 @@ def prepare(*, pilot=False, source=Path('/opt/belmelo/custom_components/belmelo_
         raise
 
 class Handler(BaseHTTPRequestHandler):
+    wake_check = None
+
     def setup(self):
         self.request.settimeout(10)
         super().setup()
@@ -153,6 +155,7 @@ class Handler(BaseHTTPRequestHandler):
             '<title>Belmelo Voice setup</title><style>body{font:18px system-ui;line-height:1.55;background:#faf8f4;color:#333;margin:0;padding:24px}main{max-width:620px;margin:auto}button{padding:14px 22px;border:0;border-radius:16px;background:#665180;color:white;font:inherit}li{margin:12px 0}.status{padding:16px;background:#ece7f2;border-radius:16px}</style><main>'
             '<h1>Belmelo Voice setup</h1>'
             + ('<p class="status" role="status">' + html.escape(message) + '</p>' if message else '')
+            + (self.wake_check.panel(NONCE) if self.wake_check else '')
             + ('<p>Belle is already installed. For local wake checks, keep this app running with Start on boot enabled. Check Voice Support in Devices &amp; services.</p><details><summary>Reinstall the integration</summary>'
                if installed else '<p>Set up Hey Belle for your room microphones.</p>')
             + '<form method="post"><input type="hidden" name="nonce" value="' + NONCE + '"><input type="hidden" name="operation" value="prepare">'
@@ -184,6 +187,16 @@ class Handler(BaseHTTPRequestHandler):
                 self.page('Open setup again to continue.', 403)
                 return
             operation=form.get('operation', ['integration'])[0]
+            if self.wake_check and operation in ('begin_check', 'clear_check'):
+                if operation == 'begin_check':
+                    self.wake_check.start()
+                else:
+                    self.wake_check.clear()
+                self.send_response(303)
+                self.send_header('Location', './')
+                self.send_header('Cache-Control', 'no-store')
+                self.end_headers()
+                return
             if operation=='prepare':
                 if form.get('pilot', [''])[0] not in ('', 'yes'):
                     self.page('Choose whether to include the optional pilot.', 400)

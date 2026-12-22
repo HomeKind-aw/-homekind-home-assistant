@@ -31,9 +31,12 @@ class SetupManager:
         self.options_file = Path(options_file)
         self.request = request
         self.csrf = secrets.token_urlsafe(32)
+        self.signal_lock = threading.Lock()
         self.lock = threading.RLock()
         self.changed = threading.Event()
         self.stopped = threading.Event()
+        self.loop_at = time.monotonic()
+        self.settings_at = self.loop_at
         self.connector = None
         self.message = "Choose the sensors to share, then connect your household."
         self.phase = "setup"
@@ -106,6 +109,25 @@ class SetupManager:
             result.append({**catalog_entry(state), "selected": state["entity_id"] in selected})
         result.sort(key=lambda row: (not row["selected"], row["name"].casefold()))
         return result[:4000]
+
+    def signals(self):
+        from availability import inspect
+        if not self.signal_lock.acquire(blocking=False):
+            raise SetupError("A signal check is running. Try again shortly.")
+        try:
+            c = self.connector
+            ids = self.options()["entity_ids"]
+            if not c or self.changed.is_set() or c.stopping():
+                raise ValueError()
+            result = inspect(c, ids)
+            if (self.connector is not c or self.changed.is_set() or c.stopping()
+                    or self.options()["entity_ids"] != ids or any(r['entity'] not in c.allowlist for r in result)):
+                raise ValueError()
+            return result
+        except Exception:
+            raise SetupError("Reopen this check after the home connects.") from None
+        finally:
+            self.signal_lock.release()
 
     def staged_home(self, options):
         # A one-time supervisor handoff is only available in a pristine Home.
@@ -260,9 +282,21 @@ class SetupManager:
         except Exception:
             pass  # Never stop existing readings or controls on a naming failure.
 
+    def watchdog_ok(self):
+        # No lock or I/O here. Worker progress is independent of connectivity.
+        now = time.monotonic()
+        if self.stopped.is_set() or now - self.settings_at > 300:
+            return False
+        c = self.connector
+        if c is None:
+            return now - self.loop_at <= 180
+        stream = getattr(c, "stream", None)
+        return now - c.loop_at <= 180 and (stream is None or now - stream.loop_at <= 180)
+
     def configuration_loop(self):
         while not self.stopped.is_set():
             try:
+                self.settings_at = time.monotonic()
                 self.configuration_once()
             except (BridgeError, SetupError, OSError, ValueError, KeyError, RecursionError):
                 # Settings failures cannot interrupt readings or device controls.
@@ -271,6 +305,7 @@ class SetupManager:
 
     def run(self):
         while not self.stopped.is_set():
+            self.loop_at = time.monotonic()
             self.changed.clear()
             try:
                 options = self.options()
@@ -313,7 +348,9 @@ class SetupManager:
                     self.phase = "pairing_required"
                     self.message = "The pairing code expired or access ended. Create a fresh code in Belmelo and connect again."
                 # No background retry of a refused one-time code.
-                self.changed.wait()
+                self.connector = None
+                while not self.stopped.is_set() and not self.changed.wait(15):
+                    self.loop_at = time.monotonic()
             except (BridgeError, SetupError, OSError, ValueError):
                 with self.lock:
                     self.phase = "waiting"
@@ -321,6 +358,7 @@ class SetupManager:
                 self.changed.wait(10)
             finally:
                 with self.lock:
+                    self.loop_at = time.monotonic()
                     self.connector = None
 
 
@@ -360,10 +398,14 @@ class SetupHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if self.path == "/watchdog":
+            return self.reply(200 if self.server.manager.watchdog_ok() else 503, b"", "text/plain")
         if not self.permitted():
             return self.reply(403, {"error": "Open through Home Assistant."})
         path = self.path.split("?", 1)[0]
         try:
+            if self.path == "/api/signals":
+                return self.reply(200, {"rows": self.server.manager.signals()})
             if path == "/api/status":
                 return self.reply(200, self.server.manager.status())
             if path == "/api/entities":

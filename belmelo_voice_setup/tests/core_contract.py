@@ -60,6 +60,6 @@ async def main():
         assert update.call_args.kwargs['prefer_local_intents'] is False
         assert update.call_args.kwargs['conversation_engine']=='conversation.belle'
         assert hass.services.async_call.call_args.args[2]=={'entity_id':'select.kitchen_assistant','option':'Belle · Kitchen'}
-    print('PASS real Home Assistant 2026.11.1 engine and pipeline API contract; no physical acceptance')
+    print('PASS real Home Assistant 2026.12.2 engine and pipeline API contract. Physical acceptance pending.')
 
 asyncio.run(main())
