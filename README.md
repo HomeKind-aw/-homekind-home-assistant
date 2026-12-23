@@ -1,18 +1,20 @@
 # Belmelo for Home Assistant
 
-22 December 2026 · Green pilot
+23 December 2026 · Green pilot
 
 Install **Belmelo Home** and **Belmelo Care**. Add **Belmelo Voice** only for households that choose it. Each app keeps its original Home Assistant identifier.
 
 | App | Purpose | Existing installation |
 | --- | --- | --- |
 | Belmelo Home 0.27.0 | Readings, approved controls and device setup | Update Home Connector in place |
-| Belmelo Care 0.3.1 | Scheduled maintenance, recovery and optional remote support | Update Maintenance Companion in place |
+| Belmelo Care 0.3.2 | Scheduled maintenance, recovery and optional remote support | Update Maintenance Companion in place |
 | Belmelo Voice 0.5.1 | Optional Hey Belle voice service | Keep the combined Voice setup app |
 
 ## Before updating the pilot
 
-These three pilot versions require a manual update in Home Assistant so the installer can check Home, Care and the chosen microphones at the home. Existing automatic update preferences stay in place. Save an [encrypted backup to another device](homekind_maintenance/BACKUPS.md) first. Check [Care’s system report and recovery options](homekind_maintenance/DOCS.md), [device signals](homekind_bridge/DOCS.md) and [Hey Belle](belmelo_voice_setup/README.md) after updating. These are prebuilt images. Using the new features still depends on local setup and a physical check. The [lighting routines](local_routines/README.md) are optional and require local device selection.
+Upgrading from before Care 0.3.1, Home 0.27.0 or Voice 0.5.1 requires a manual update of the affected app in Home Assistant. Save an [encrypted backup to another device](homekind_maintenance/BACKUPS.md) first. Check [Care’s system report and recovery options](homekind_maintenance/DOCS.md), [device signals](homekind_bridge/DOCS.md) and [Hey Belle](belmelo_voice_setup/README.md) after updating. These are prebuilt images. Using the new features still depends on local setup and a physical check. The [lighting routines](local_routines/README.md) are optional and require local device selection.
+
+Care 0.3.2 preserves existing preferences. In **Care → Open Web UI → Set up automatic recovery and updates**, you can let Home Assistant update Care independently. For Home, choose either Belmelo approvals with a confirmed household schedule or Home Assistant Auto update. Native updates follow Home Assistant’s own timing. Voice and other apps keep their settings.
 
 ## Existing homes
 
@@ -31,6 +33,8 @@ These three pilot versions require a manual update in Home Assistant so the inst
 For Home only, use **Set up Home only**, enter its code in Home and confirm the selection. If the combined flow is interrupted after Home connects, keep Home paired and use the existing separate maintenance setup in Care. Never reset a working connection to retry joint setup.
 
 ## Technical checks
+
+The [Care 0.3.2 packaging workflow](https://github.com/HomeKind-aw/-homekind-home-assistant/actions/runs/51267928278) checks both platforms and verifies signed-out downloads before release.
 
 Home runs independently of Care. A stopped Home app leaves Care available for permitted maintenance. A stopped Care app suspends both maintenance and remote support. The support listener and tunnel run in separate unprivileged processes inside Care, with no manager credentials. The fixed local task handler enforces session checks before sending an action and before returning results. The processes share a container and a restart boundary.
 
