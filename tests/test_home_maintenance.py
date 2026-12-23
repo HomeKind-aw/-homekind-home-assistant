@@ -115,6 +115,17 @@ class MaintenanceTests(unittest.TestCase):
             self.c.step()
         self.assertEqual(len(self.posts('/update')), 1)
 
+    def test_new_job_cannot_replace_a_missing_or_uncertain_active_operation(self):
+        self.c.enrol(self.c.options())
+        self.c.data['active'] = ID
+        self.fake.command['id'] = '74000000-0000-4000-8000-000000000021'
+        self.c.step()
+        self.c.data['records'][ID] = {'id': ID, 'phase': 'unknown'}
+        self.c.step()
+        self.assertFalse(self.posts('/backups/new/partial'))
+        self.assertEqual(self.c.data['active'], ID)
+        self.assertNotIn(self.fake.command['id'], self.c.data['records'])
+
     def test_local_opt_out_stops_a_not_yet_dispatched_update(self):
         self.backup_ready()
         options = json.loads(self.options.read_text())

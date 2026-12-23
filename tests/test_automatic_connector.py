@@ -62,6 +62,75 @@ class ScheduledConnector(unittest.TestCase):
     def count(self,suffix):
         return sum(url.endswith(suffix) and payload is not None for url,payload in self.fake.calls)
 
+    def test_manual_home_boundary_cannot_be_crossed_by_managed_update(self):
+        self.fake.info.update(version='0.26.6', version_latest='0.27.1')
+        self.fake.command.update(before_version='0.26.6', target_version='0.27.1')
+        self.assertFalse(self.c.report(self.fake.info, True)['ready'])
+        with self.assertRaises(MaintenanceError):
+            self.c.step()
+        self.assertEqual(self.count('/backups/new/partial'), 0)
+        self.assertEqual(self.count('/update'), 0)
+        self.fake.info['version'] = self.fake.command['before_version'] = '0.27.0'
+        self.assertTrue(self.c.report(self.fake.info, True)['ready'])
+        self.c.step()
+        self.assertEqual(self.count('/backups/new/partial'), 1)
+
+    def core_with_missing_home(self):
+        reports = []
+        self.c.discover()  # Cache a known target before the app disappears.
+        def call(url, token, payload=None, timeout=25):
+            if url.endswith('_homekind_bridge/info'):
+                raise MaintenanceError('Home unavailable')
+            if url.endswith('/core/info'):
+                return {'result': 'ok', 'data': {'version': '2026.12.2', 'version_latest': '2026.12.3'}}
+            if url == CLOUD + '/maintenance':
+                self.fail('No connector command exchange without Home')
+            result = self.fake(url, token, payload, timeout)
+            if url == CLOUD + '/maintenance-windows':
+                reports.append(deepcopy(payload['report']))
+                result['approved'] = {'core': '2026.12.3'}
+            return result
+        self.c.call = call
+        self.c.step()
+        self.assertIsNone(self.c.target)
+        self.assertTrue(reports)
+        for report in reports:
+            self.assertNotIn('connector', [item['id'] for item in report['inventory']])
+        return reports[-1]
+
+    def test_missing_home_still_allows_approved_core_preparation(self):
+        report = self.core_with_missing_home()
+        self.assertEqual(report['execution']['component'], 'core')
+        self.assertEqual(report['execution']['phase'], 'preparing')
+        self.assertEqual(self.count('/update'), 0)
+
+    def test_missing_home_keeps_uncertain_operation_fenced(self):
+        self.c.data['active'] = ID
+        self.c.data['records'][ID] = {'id': ID, 'phase': 'unknown'}
+        report = self.core_with_missing_home()
+        self.assertEqual(report['readiness'], 'connector_busy')
+        self.assertFalse(report['executor_ready'])
+        self.assertNotIn('execution', report)
+        self.assertEqual(self.c.result()['state'], 'unknown')
+
+    def test_native_home_and_care_do_not_disable_core_or_os(self):
+        self.fake.info.update(version='0.27.0', version_latest='0.27.1', auto_update=True)
+        self.fake.command = None
+        self.c.step()
+        self.assertFalse(self.c.report(self.fake.info, True)['ready'])
+        def capabilities():
+            return {i['id']: i['can_install'] for i in self.c.window_runtime.inventory(True)}
+        self.assertFalse(capabilities()['connector'])
+        self.assertTrue(capabilities()['core'])
+        self.assertTrue(capabilities()['os'])
+        self.fake.info['auto_update'] = False
+        self.assertTrue(capabilities()['connector'])
+        self.fake.info['version_pending'] = '0.27.1'
+        self.assertFalse(capabilities()['connector'])
+        self.assertFalse(self.c.report(self.fake.info, True)['ready'])
+        self.fake.info.update(version_pending=None, version_latest='0.27.1-rc1')
+        self.assertFalse(capabilities()['connector'])
+
     def test_window_with_backup_exact_installed_version_and_observation(self):
         self.c.step()
         self.assertEqual(self.count('/backups/new/partial'),1)

@@ -9,7 +9,7 @@ import math
 import re
 import time
 
-from .maintenance import BACKUP, MaintenanceError
+from .maintenance import BACKUP, MaintenanceError, needs_home_setup
 from .support.local_home import LocalHome, version
 
 DAY_GRACE = 36 * 3600  # Daily pilot schedule plus a margin, not an update policy.
@@ -217,15 +217,28 @@ def _versions(get):
         info = get('/addons/' + ident + '/info')
         if info.get('slug') == ident and info.get('repository') == care['repository']:
             home = info
-    if home.get('auto_update') is True:
-        yield Check('Belmelo Home updates', 'Home Assistant Auto update is on. This blocks managed Home updates. '
-                    'For managed releases, confirm the household’s choice and update window in Belmelo, '
-                    'then turn off Auto update for Belmelo Home only.', True)
+    if needs_home_setup(home):
+        yield Check('Belmelo Home updates', 'The upgrade to Home 0.27.0 or later needs a one-off manual update. '
+                    'Verify a backup first, update in Settings → Apps, then check live readings.', True)
+    elif home.get('version_pending'):
+        yield Check('Belmelo Home updates', 'A Home update is pending. Check progress in Home Assistant.', True)
+    elif home.get('auto_update') is True:
+        yield Check('Belmelo Home updates', 'Home Assistant Auto update is on. Care leaves Home updates to '
+                    'Home Assistant. For central approvals, confirm your connector choice and schedule in '
+                    'Belmelo, then select Use Belmelo approvals for Home.')
     elif home.get('auto_update') is False:
         yield Check('Belmelo Home updates', 'Home Assistant Auto update is off. Check the saved window, '
                     'household choice and version approval in Belmelo.')
     else:
         yield Check('Belmelo Home updates', 'Automatic update settings could not be confirmed.', True)
+    if care.get('auto_update') is True:
+        yield Check('Belmelo Care updates', 'Home Assistant Auto update is on for Care. '
+                    'Care updates independently of Home. Manual releases still need your attention.')
+    elif care.get('auto_update') is False:
+        yield Check('Belmelo Care updates', 'Auto update is off for Care. Update manually in Settings → Apps '
+                    'or choose Enable Auto update for Care.', True)
+    else:
+        yield Check('Belmelo Care updates', 'Check Auto update on Care’s Info tab. Its setting is unconfirmed.', True)
     for title, info in (('Belmelo Home', home), ('Belmelo Care', care),
                         ('Core', get('/core/info')), ('Operating system', get('/os/info'))):
         installed, offered = _release(info.get('version'), title), _release(info.get('version_latest'), title)

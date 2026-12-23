@@ -3,7 +3,7 @@ from datetime import datetime
 import re
 from .maintenance import MaintenanceError
 
-ACTIONS = {'watchdogs', 'voice', 'managed'}
+ACTIONS = {'watchdogs', 'voice', 'managed', 'care_auto', 'home_auto'}
 
 
 def choices(csrf):
@@ -11,10 +11,15 @@ def choices(csrf):
         ('watchdogs', 'Enable recovery for Home and Care',
          'Allow Home Assistant to restart either app if its local work stalls. A Care restart closes the support connection.'),
         ('voice', 'Enable recovery for Voice', 'Only if you use Belmelo Voice 0.5.1 or later.'),
-        ('managed', 'Turn off Home’s separate Auto update',
-         'First choose managed connector updates in Belmelo and check your schedule. '
-         'This turns off Home Assistant’s automatic updates for Belmelo Home only. '
-         'Updates will wait for release approval and the household’s choice in Belmelo.')]
+        ('care_auto', 'Enable Auto update for Care',
+         'Home Assistant can update Care independently. A restart interrupts active support. '
+         'Releases marked for manual installation still need your attention.'),
+        ('managed', 'Use Belmelo approvals for Home',
+         'First enable connector updates in Belmelo and confirm the saved schedule. '
+         'This switches off Auto update for Home only. Home will wait for Belmelo release approval.'),
+        ('home_auto', 'Use Home Assistant Auto update for Home',
+         'Choose this instead of managed Home updates if the household wants Home Assistant to install '
+         'compatible releases without Belmelo’s schedule or release approval. Care will leave Home updates to Home Assistant.')]
     return ('<details><summary>Set up automatic recovery and updates</summary>'
             '<p>Use these settings with the household’s agreement. They leave remote support and device choices unchanged.</p>'
             + ''.join('<form method="post" action="local-choice"><input type="hidden" name="csrf" value="'
@@ -47,8 +52,22 @@ def _apply(c, action):
         raise MaintenanceError('Check your Belmelo installation.')
     targets = {'watchdogs': [('homekind_bridge', (0, 27, 0)), ('homekind_maintenance', (0, 3, 1))],
                'voice': [('belmelo_voice_setup', (0, 5, 1))],
-               'managed': [('homekind_bridge', (0, 27, 0))]}[action]
-    flag, desired = ('auto_update', False) if action == 'managed' else ('watchdog', True)
+               'managed': [('homekind_bridge', (0, 27, 0))],
+               'home_auto': [('homekind_bridge', (0, 27, 0))],
+               'care_auto': [('homekind_maintenance', (0, 3, 1))]}[action]
+    flag = 'watchdog' if action in ('watchdogs', 'voice') else 'auto_update'
+    desired = action != 'managed'
+
+    def check_reservation():
+        # A restart may have left a reserved or uncertain window without a
+        # corresponding job. Never switch updater while this is unresolved.
+        runtime = getattr(c, 'window_runtime', None)
+        if flag == 'auto_update':
+            if not runtime or not runtime.journal:
+                raise MaintenanceError('Wait for Care to check the saved update status first.')
+            saved = runtime.journal.read()
+            if saved and saved.get('inflight') is not None:
+                raise MaintenanceError('Check the unfinished maintenance operation first.')
 
     def read(slug, minimum):
         info = c.supervisor('/addons/'+slug+'/info', timeout=4)
@@ -76,6 +95,7 @@ def _apply(c, action):
             raise MaintenanceError('Confirm your maintenance choices and active update window in Belmelo first.')
         return identity, window
 
+    check_reservation()
     schedule = approved_schedule() if action == 'managed' else None
     # Verify all apps before the first change, then verify each write. No
     # automatic replay or rollback if a Supervisor reply is lost.
@@ -84,6 +104,7 @@ def _apply(c, action):
         read(slug, minimum)
     for slug, minimum in plan:
         if read(slug, minimum) is not desired:
+            check_reservation()
             if action == 'managed' and schedule != approved_schedule():
                 raise MaintenanceError('Your saved update window changed. Check it again in Belmelo.')
             c.supervisor('/addons/'+slug+'/options', {flag: desired}, timeout=5)

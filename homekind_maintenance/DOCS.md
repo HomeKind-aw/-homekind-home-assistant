@@ -8,7 +8,17 @@ Start with a [verified recovery copy](BACKUPS.md). Under **Open Web UI**, use **
 
 In **Set up automatic recovery and updates**, choose recovery for the updated Home and Care apps and optionally Voice. Check the Watchdog setting for each in Home Assistant. Recovery checks local progress. An internet outage alone should leave the apps running. Test stalled services and loss of connectivity on spare equipment before wider use.
 
-For centrally approved Home updates, check the household’s **Automatic connection checks** settings under **Devices → Device health** in Belmelo. Confirm the connector choice, current schedule acknowledgement and release approval with the installer. Only then use Care to turn off Home’s separate Auto update. If any step fails, check the switches in Home Assistant before trying again. A window by itself does not approve a version. Leave other apps’ settings unchanged. Verify the pre-update backup, installed version, readings and one agreed control after the first scheduled update.
+## Choosing who updates each app · Care 0.3.2
+
+If upgrading from before Care 0.3.1 or Home 0.27.0, verify an [encrypted off-device backup](BACKUPS.md). Update Care first and then Home in **Settings → Apps**, waiting for each to start. These pilot boundaries still require manual installation. Keep existing app data and pairing. Check live readings afterwards.
+
+Open Care → **Open Web UI → Set up automatic recovery and updates**. Each button changes only the named setting with local confirmation. Existing settings carry over until changed.
+
+* **Enable Auto update for Care** lets Home Assistant install compatible Care releases independently. Care cannot install itself. An update restarts Care and may interrupt a support session.
+* **Use Belmelo approvals for Home** switches off Home’s separate Auto update. First confirm that the owner has enabled connector updates in Belmelo under **Devices → Device health → Automatic connection checks**, and that the saved schedule is acknowledged. Central approval of each eligible version is still required before installation. Check the backup, version and readings after the first scheduled update.
+* **Use Home Assistant Auto update for Home** is the alternative if the household chooses native updates. Compatible versions can install outside the Belmelo window without central approval. Care will not dispatch a managed Home update while this is on.
+
+**Check backups, updates and system health** shows both app settings. If a change is unconfirmed, inspect the app’s Info tab before taking further action. A pending or uncertain operation needs review. Home Assistant controls native update timing. Core and OS retain their own managed schedule, approvals and backup checks. Voice and other app preferences are unchanged.
 
 ## Optional support
 
