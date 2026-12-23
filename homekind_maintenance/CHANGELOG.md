@@ -1,3 +1,7 @@
+## 0.3.2 · 23 December 2026
+
+Care can now use Home Assistant Auto update independently of Home. Choose one updater for Home and check each app’s setting in Care. If Home is unavailable, Core and OS checks can continue unless a maintenance operation is unresolved. Existing settings, release approvals and backup checks are preserved. Upgrading from before Care 0.3.1 or Home 0.27.0 still requires the [one-off local update](DOCS.md).
+
 ## 0.3.1 pilot · 22 December 2026
 
 Install this pilot update manually after a backup. Care can check backup evidence, repairs, app updates and private support readiness locally. Household administrators can enable watchdogs and resolve conflicting Home update settings. Support stays optional. Existing schedules and permissions carry over.

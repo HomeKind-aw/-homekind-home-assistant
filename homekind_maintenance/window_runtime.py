@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 import hashlib
 import re
 import secrets
-from .maintenance import atomic, CLOUD, MaintenanceError
+from .maintenance import atomic, CLOUD, MaintenanceError, managed_home_available
 from .windows import WindowJournal, WindowError, evaluate
 from .window_sync import report, reconcile
 from .update_diagnostics import observe
@@ -62,8 +62,11 @@ class WindowRuntime:
                 available = available if isinstance(available, str) and VERSION.fullmatch(available) else None
                 if installed is None:
                     continue
-                connector = (kind == 'connector' and info.get('auto_update') is False
-                             and info.get('state') == 'started' and not info.get('version_pending'))
+                # can_install describes Care's executor only. Supervisor owns
+                # Care updates and any Home installation with Auto update on.
+                connector = (kind == 'connector' and info.get('slug') == c.target
+                             and info.get('repository') == c.target.split('_', 1)[0]
+                             and info.get('state') == 'started' and managed_home_available(info))
                 rows.append(dict(id=ident, kind=kind, name=name, installed=installed,
                                  available=available, can_install=executor_ready and (kind in ('core','os') or connector),
                                  vendor_managed=False))

@@ -92,9 +92,10 @@ class LocalChoices(unittest.TestCase):
         status, body = self.request()
         self.assertEqual(status, 200)
         forms = re.findall(r'<form method="post" action="local-choice">(.*?)</form>', body)
-        self.assertEqual(len(forms), 3)
+        self.assertEqual(len(forms), 5)
         fields = [dict(re.findall(r'name="(.*?)" value="(.*?)"', form)) for form in forms]
-        self.assertCountEqual([f['choice'] for f in fields], ['watchdogs', 'voice', 'managed'])
+        self.assertCountEqual([f['choice'] for f in fields],
+                              ['watchdogs', 'voice', 'managed', 'care_auto', 'home_auto'])
         return next(f for f in fields if f['choice'] == action)
 
     def submit(self, action='watchdogs'):
@@ -124,6 +125,51 @@ class LocalChoices(unittest.TestCase):
         self.assertTrue(self.apps[VOICE]['auto_update'])
         self.assertFalse(self.apps[HOME]['watchdog'])
 
+    def test_native_updates_are_explicit_independent_and_idempotent(self):
+        for app in self.apps.values():
+            app['auto_update'] = False
+        expected = deepcopy(self.apps)
+        settings = self.options.read_bytes()
+        window = self.c.window_runtime.journal.read()
+        for action, app in [('care_auto', CARE), ('home_auto', HOME)]:
+            with self.subTest(action=action):
+                self.writes.clear()
+                self.assertEqual(self.submit(action), 200)
+                self.assertEqual(self.submit(action), 200)
+                self.assertEqual(self.writes, [(app, {'auto_update': True})])
+                expected[app]['auto_update'] = True
+                self.assertEqual(self.apps, expected)
+                self.assertEqual(self.options.read_bytes(), settings)
+                self.assertEqual(self.c.window_runtime.journal.read(), window)
+        self.assertEqual(self.submit('managed'), 200)
+        expected[HOME]['auto_update'] = False
+        self.assertEqual(self.apps, expected)
+
+    def test_care_auto_works_without_home_or_a_managed_window(self):
+        del self.apps[HOME]
+        self.apps[CARE]['auto_update'] = False
+        self.c.window_runtime.journal.path.unlink()
+        self.assertEqual(self.submit('care_auto'), 200)
+        self.assertEqual(self.writes, [(CARE, {'auto_update': True})])
+        self.assertTrue(self.apps[CARE]['auto_update'])
+
+    def test_native_updates_require_readback_and_do_not_replay_a_lost_reply(self):
+        for action, app in [('care_auto', CARE), ('home_auto', HOME)]:
+            with self.subTest(action=action):
+                self.apps[app]['auto_update'] = False
+                self.writes.clear()
+                self.ignore.add(app)
+                self.assertEqual(self.submit(action), 409)
+                self.assertEqual(self.writes, [(app, {'auto_update': True})])
+                self.ignore.clear()
+                self.writes.clear()
+                self.lose_reply.add(app)
+                form = self.form(action)
+                self.assertEqual(self.request('/local-choice', form)[0], 409)
+                self.assertEqual(self.request('/local-choice', form)[0], 403)
+                self.assertEqual(self.writes, [(app, {'auto_update': True})])
+                self.lose_reply.clear()
+
     def test_missing_invalid_repeated_or_extra_fields_and_unexpected_targets(self):
         form = self.form()
         for body in [dict(choice='managed'), dict(csrf=form['csrf']), dict(form, csrf='wrong'),
@@ -149,6 +195,10 @@ class LocalChoices(unittest.TestCase):
 
     def test_all_versions_and_identities_validated_before_first_write(self):
         for app, key, value, action in [
+            (CARE, 'version', '0.3.0', 'care_auto'), (HOME, 'version', '0.26.9', 'home_auto'),
+            (CARE, 'auto_update', None, 'care_auto'), (HOME, 'auto_update', 0, 'home_auto'),
+            (CARE, 'slug', HOME, 'care_auto'), (HOME, 'repository', 'foreign', 'home_auto'),
+            (CARE, 'version_pending', True, 'care_auto'), (HOME, 'state', 'stopped', 'home_auto'),
             (HOME, 'version', '0.26.99', 'watchdogs'), (VOICE, 'version', '0.5.0', 'voice'),
             (CARE, 'version', '0.3.0', 'watchdogs'), (HOME, 'version', '0.27.0-rc1', 'managed'),
             (CARE, 'version_pending', True, 'watchdogs'), (CARE, 'state', 'stopped', 'watchdogs'),
@@ -166,7 +216,8 @@ class LocalChoices(unittest.TestCase):
         self.c.data['active'] = IDENT
         for phase in ['restore', 'restore_dispatch', 'verify', 'unknown']:
             self.c.data['records'][IDENT] = {'phase': phase}
-            self.assertEqual(self.submit(), 409)
+            for action in ('watchdogs', 'care_auto', 'home_auto'):
+                self.assertEqual(self.submit(action), 409)
             self.assertEqual(self.c.data['records'][IDENT], {'phase': phase})
         self.assertEqual(self.calls, [])
         self.c.data['records'][IDENT]['phase'] = 'recovered'
@@ -180,7 +231,8 @@ class LocalChoices(unittest.TestCase):
                    scope='c' * 64, stage='update')
         for data in ['{', json.dumps(job), json.dumps(dict(job, phase='backup_dispatch'))]:
             path.write_text(data)
-            self.assertEqual(self.submit('managed'), 409)
+            for action in ('managed', 'care_auto', 'home_auto'):
+                self.assertEqual(self.submit(action), 409)
             self.assertEqual(path.read_text(), data)
         self.assertEqual(self.calls, [])
 
@@ -227,7 +279,11 @@ class LocalChoices(unittest.TestCase):
         self.assertTrue(result['eligible'])
         self.assertEqual(self.submit('managed'), 409)
         journal.finish(IDENT, verified=False)
-        self.assertEqual(self.submit('managed'), 409)
+        for action in ('managed', 'care_auto', 'home_auto'):
+            self.assertEqual(self.submit(action), 409)
+        self.c.window_runtime = WindowRuntime(self.c)
+        for action in ('care_auto', 'home_auto'):
+            self.assertEqual(self.submit(action), 409)
         self.assertEqual(journal.read()['inflight']['phase'], 'unknown')
         self.assertEqual(self.writes, [])
 

@@ -1,4 +1,6 @@
-# Belmelo Care 0.3.0
+# Belmelo Care
+
+23 December 2026. From 0.3.2, [choose updates separately for Care and Home](DOCS.md). Home Assistant can keep Care up to date while Home follows Belmelo approvals. A missing Home app no longer prevents separate Core and OS checks. Upgrading does not change saved choices.
 
 22 December 2026. Update Maintenance Companion in place. For a new Home and Care installation, follow the [joint setup](../README.md). See [optional support](DOCS.md) for local enrolment and the restricted support process. Existing homes keep their settings.
 

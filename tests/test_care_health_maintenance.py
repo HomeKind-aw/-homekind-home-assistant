@@ -154,6 +154,21 @@ class LocalChecks(unittest.TestCase):
         self.assertEqual(self.c.data, {'records': {}})
         self.assertEqual(list(self.c.directory.iterdir()), [])
 
+    def test_each_app_reports_its_own_update_choice_and_manual_boundary(self):
+        care = self.data['/addons/self/info']
+        care['auto_update'] = False
+        self.data[HOME]['version_latest'] = '0.27.0'
+        body = checks_page(self.c)
+        self.assertIn('one-off manual update', body)
+        self.assertIn('Auto update is off for Care', body)
+        self.data[HOME].update(version='0.27.0', version_latest='0.27.1')
+        care['auto_update'] = True
+        body = checks_page(self.c)
+        self.assertNotIn('one-off manual update', body)
+        self.assertIn('Care leaves Home updates', body)
+        self.assertIn('Auto update is on for Care', body)
+        self.assertNotIn(PRIVATE, body)
+
     def test_rollback_and_recovery_are_reported_without_exposing_details(self):
         self.data['/resolution/info'].update(issues=[dict(type='update_rollback', reference=PRIVATE)],
                                              suggestions=[dict(type=PRIVATE)])

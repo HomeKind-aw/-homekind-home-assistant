@@ -26,6 +26,21 @@ class MaintenanceError(Exception):
     pass
 
 
+def needs_home_setup(info):
+    """A direct Supervisor update must also respect Home's manual pilot boundary."""
+    before, offered = info.get('version'), info.get('version_latest')
+    if not all(isinstance(v, str) and VERSION.fullmatch(v) for v in (before, offered)):
+        return False
+    return tuple(map(int, before.split('.'))) < (0, 27, 0) <= tuple(map(int, offered.split('.')))
+
+
+def managed_home_available(info):
+    return (info.get('auto_update') is False and not info.get('version_pending')
+            and all(isinstance(v, str) and VERSION.fullmatch(v)
+                    for v in (info.get('version'), info.get('version_latest')))
+            and not needs_home_setup(info))
+
+
 def atomic(path, value):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -186,19 +201,27 @@ class Companion:
         if not self.data.get('credential'):
             raise MaintenanceError('Pair the maintenance companion in Belmelo.')
 
-    def discover(self):
+    def discover(self, *, optional=False):
+        self.target = None
         own = self.supervisor('/addons/self/info')
         match = re.fullmatch(r'([0-9a-f]{8})_homekind_maintenance', own.get('slug', ''))
-        if not match:
+        if not match or not own.get('repository'):
             raise MaintenanceError('Install the companion from the same Belmelo repository.')
         target = match[1]+'_homekind_bridge'
-        info = self.supervisor('/addons/'+target+'/info')
-        if info.get('slug') != target or info.get('repository') != own.get('repository') or not own.get('repository'):
-            raise MaintenanceError('The connector must belong to this Belmelo repository.')
+        try:
+            info = self.supervisor('/addons/'+target+'/info')
+            if info.get('slug') != target or info.get('repository') != own['repository']:
+                raise MaintenanceError('The connector must belong to this Belmelo repository.')
+        except (MaintenanceError, OSError):
+            if optional:
+                return None
+            raise
         self.target = target
         return info
 
     def check_info(self, info, before=None, latest=None, require_running=True):
+        if latest is not None and (needs_home_setup(info) or info.get('version_pending')):
+            raise MaintenanceError('Finish the local Home update in Home Assistant first.')
         if info.get('auto_update') is not False or require_running and info.get('state') != 'started':
             raise MaintenanceError('Use managed updates and start the connector before maintenance.')
         if before is not None and info.get('version') != before:
@@ -393,7 +416,11 @@ class Companion:
         version, latest = info.get('version', ''), info.get('version_latest', '')
         if not VERSION.fullmatch(version) or not VERSION.fullmatch(latest):
             raise MaintenanceError('Check the installed connector version.')
-        return {'protocol': 1, 'ready': enabled and info.get('auto_update') is False, 'auto_update': info.get('auto_update') is not False, 'connector_running': info.get('state') == 'started', 'connector_version': version, 'latest_version': latest, **({'result': self.result()} if self.result() else {})}
+        return {'protocol': 1, 'ready': enabled and managed_home_available(info),
+                'auto_update': info.get('auto_update') is not False,
+                'connector_running': info.get('state') == 'started',
+                'connector_version': version, 'latest_version': latest,
+                **({'result': self.result()} if self.result() else {})}
 
     def step(self):
         with self.lock:
@@ -402,7 +429,9 @@ class Companion:
     def _step(self):
         options = self.options()
         self.enrol(options)
-        info = self.discover()
+        # Core and OS have their own permissions and readiness checks. Missing
+        # Home must not suppress those checks or leave a cached target behind.
+        info = self.discover(optional=True)
         enabled = options.get('allow_updates') is True
         system_busy = (self.directory / 'system-update.json').exists()
         try:
@@ -411,13 +440,16 @@ class Companion:
                 self.window_runtime = WindowRuntime(self)
             connector_job = self.data['records'].get(self.data.get('active'))
             self.settle_window(connector_job)
-            connector_busy = connector_job and connector_job['phase'] not in ('healthy', 'recovered', 'failed', 'unknown')
+            connector_busy = self.data.get('active') and (
+                not connector_job or connector_job['phase'] not in ('healthy', 'recovered', 'failed'))
             self.window_runtime.step(allow_start=not connector_busy)
             system_busy = self.window_runtime.busy()
         except Exception:
             if hasattr(self, 'window_runtime'):
                 system_busy = self.window_runtime.busy()
             # The optional system lane must not interrupt connector recovery.
+        if info is None:
+            return
         try:
             self.advance(info, enabled)
         except MaintenanceError:
@@ -427,8 +459,14 @@ class Companion:
                 self.save()
         response = self.cloud('report', self.report(info, enabled))
         command = response.get('command')
-        active = self.data['records'].get(self.data.get('active'))
-        if command and enabled and not system_busy and (not active or active['phase'] in ('healthy', 'recovered', 'failed', 'unknown')):
+        active_id = self.data.get('active')
+        active = self.data['records'].get(active_id)
+        # An unknown result permits only the separate, explicitly authorised
+        # recovery of that exact operation. A dangling pointer needs review.
+        idle = active_id is None or active and active['phase'] in ('healthy', 'recovered', 'failed')
+        recovery = (active and active['phase'] == 'unknown' and isinstance(command, dict)
+                    and command.get('operation') == 'recover' and command.get('recovery_of') == active_id)
+        if command and enabled and not system_busy and (idle or recovery):
             self.accept(command, info)
 
 
