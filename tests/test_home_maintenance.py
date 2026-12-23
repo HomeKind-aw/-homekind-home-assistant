@@ -116,6 +116,7 @@ class MaintenanceTests(unittest.TestCase):
         self.assertEqual(len(self.posts('/update')), 1)
 
     def test_new_job_cannot_replace_a_missing_or_uncertain_active_operation(self):
+        self.c.enrol(self.c.options())
         self.c.data['active'] = ID
         self.fake.command['id'] = '74000000-0000-4000-8000-000000000021'
         self.c.step()
